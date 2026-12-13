@@ -49,14 +49,18 @@ public:
     /**
      * @brief Apply configuration from a JSON file to all named loggers.
      *
-     * Reads the file at @p filePath then delegates to configureFromJsonString().
-     * Throws std::runtime_error if the file is missing or the JSON is invalid.
+     * Reads the file at @p filePath then applies its logger settings. If the JSON
+     * specifies a positive `"monitor_interval"`, starts background monitoring
+     * using SteadyClock.
+     * Throws ParseException if the file is missing or the JSON is invalid.
      *
      * @param filePath Absolute or relative path to the JSON config file.
      */
     static void configureFromJsonFile(const std::string& filePath);
 
 private:
+    static void reloadFromJsonString(const std::string& json);
+
     LoggerConfigurator() = delete;
     ~LoggerConfigurator() = delete;
 };

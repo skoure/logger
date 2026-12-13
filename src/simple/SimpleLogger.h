@@ -41,9 +41,13 @@ public:
     void setSinks(std::vector<SimpleSink> sinks);
 
     /**
-     * @brief Return a read-only reference to the current sink list.
+     * @brief Return a thread-safe copy of the current sink list.
+     *
+     * The returned vector and its SimpleSink elements are detached from the logger.
+     * Modifying the returned vector or replacing sinks on the logger does not affect
+     * the other copy.
      */
-    const std::vector<SimpleSink>& getSinks() const { return m_sinks; }
+    std::vector<SimpleSink> getSinks() const;
 
 protected:
     void append(const LogRecord& record) override;
@@ -51,7 +55,7 @@ protected:
 private:
     const std::string      m_name;
     std::vector<SimpleSink> m_sinks;
-    std::mutex m_sinkMutex;
+    mutable std::mutex m_sinkMutex;
 
     /** Writes one line to @p os using the compiled pattern. */
     void writeToStream(std::ostream& os, const CompiledPattern& pattern,

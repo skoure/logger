@@ -42,6 +42,8 @@ public:
     void  setLevel(Level level) override;
     void  clearLevel() override;
     bool  isLevelExplicitlySet() const override;
+    void  setAdditivity(bool additivity) override;
+    bool  getAdditivity() const override;
 
     // Delegate isXxxEnabled to log4cxx's native checks.
     bool isFatalEnabled() const override { return m_pLogger->isFatalEnabled(); }

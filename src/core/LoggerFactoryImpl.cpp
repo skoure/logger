@@ -28,6 +28,7 @@ LoggerFactoryImpl::LoggerFactoryImpl()
 
 LoggerFactoryImpl::~LoggerFactoryImpl()
 {
+    stopConfigMonitor();
     std::lock_guard<std::mutex> lock(m_factoryLock);
     m_hierarchy.clear();
 }
@@ -38,31 +39,29 @@ void LoggerFactory::setLevelNames(const LevelNames& names)
 }
 
 void LoggerFactoryImpl::setBackend(std::unique_ptr<ILoggerBackend> backend)
- {
-     std::lock_guard<std::mutex> lock(m_factoryLock);
+{
+    std::lock_guard<std::mutex> lock(m_factoryLock);
 
-     // Materialise every proxy so all m_real pointers are non-null.
-     // Use backend directly (before moving) so each proxy receives a real
-     // backend logger
-     for (const auto& [name, logger] : m_hierarchy.getAllLoggersTopDown()) {
-         if (auto proxy = std::dynamic_pointer_cast<ProxyLogger>(logger)) {
-             if (!proxy->getReal()) {
-                 auto real = backend->createLogger(name);
-                 proxy->setReal(real);
-             }
-         }
-     }
+    // Materialise every proxy so all m_real pointers are non-null.
+    // Use backend directly (before moving) so each proxy receives a real
+    // backend logger
+    for (const auto& [name, logger] : m_hierarchy.getAllLoggersTopDown()) {
+        if (auto proxy = std::dynamic_pointer_cast<ProxyLogger>(logger)) {
+            if (!proxy->getReal()) {
+                auto real = backend->createLogger(name);
+                proxy->setReal(real);
+            }
+        }
+    }
 
-     m_proxyBackend->setRealBackend(std::move(backend));
+    m_proxyBackend->setRealBackend(std::move(backend));
 }
 
 void LoggerFactoryImpl::configureLogger(LoggerPtr logger,
-                                         const std::vector<SinkConfig>& sinks)
+                                         const std::vector<SinkConfig>& sinks) const
 {
-    std::lock_guard<std::mutex> lock(m_factoryLock);
-    if (logger) {
+    if (logger)
         m_proxyBackend->configureLogger(logger, sinks);
-	}
 }
 
 void LoggerFactory::addOstreamSink(
@@ -106,6 +105,11 @@ static std::vector<std::string> missingAncestors(const std::string& name,
 LoggerPtr LoggerFactoryImpl::getLogger(const std::string& name)
 {
     std::lock_guard<std::mutex> lock(m_factoryLock);
+    return getOrCreateLogger(name);
+}
+
+LoggerPtr LoggerFactoryImpl::getOrCreateLogger(const std::string& name)
+{
 
     LoggerPtr logger = m_hierarchy.getLogger(name);
     if (logger) return logger;
@@ -135,39 +139,169 @@ LoggerPtr LoggerFactoryImpl::getLogger(const std::string& name)
 }
 
 
-void LoggerFactoryImpl::clearAllLevels()
+void LoggerFactoryImpl::clearSinks(LoggerPtr logger) const
 {
-    std::lock_guard<std::mutex> lock(m_factoryLock);
-    for (const auto& entry : m_hierarchy.getAllLoggersTopDown())
-        entry.second->clearLevel();
-}
-
-void LoggerFactoryImpl::clearSinks(LoggerPtr logger)
-{
-    std::lock_guard<std::mutex> lock(m_factoryLock);
     if (logger)
         m_proxyBackend->clearSinks(logger);
 }
 
-void LoggerFactoryImpl::clearAllSinks()
+void LoggerFactoryImpl::clearAllLevels() const
 {
-    std::lock_guard<std::mutex> lock(m_factoryLock);
-    for (const auto& entry : m_hierarchy.getAllLoggersTopDown()) {
+    for (const auto& entry : m_hierarchy.getAllLoggersTopDown())
+        entry.second->clearLevel();
+}
+
+void LoggerFactoryImpl::clearAllSinks() const
+{
+    for (const auto& entry : m_hierarchy.getAllLoggersTopDown())
         m_proxyBackend->clearSinks(entry.second);
-	}
 }
 
-void LoggerFactoryImpl::clearAllFlushOn()
+void LoggerFactoryImpl::clearAllFlushOn() const
 {
-    std::lock_guard<std::mutex> lock(m_factoryLock);
-    for (const auto& entry : m_hierarchy.getAllLoggersTopDown()) {
+    for (const auto& entry : m_hierarchy.getAllLoggersTopDown())
         entry.second->clearFlushOn();
-	}
 }
 
-void LoggerFactoryImpl::propagateInheritedSinks(const std::set<std::string>& configured)
+void LoggerFactoryImpl::clearAllAdditivity() const
+{
+    for (const auto& entry : m_hierarchy.getAllLoggersTopDown())
+    {
+        if (auto base = std::dynamic_pointer_cast<LoggerBase>(entry.second))
+            base->setAdditivity(true);
+    }
+}
+
+void LoggerFactoryImpl::applyConfiguration(const std::vector<LoggerConfig>& configs)
 {
     std::lock_guard<std::mutex> lock(m_factoryLock);
+
+    // Step 1: clean slate — clear all explicit levels, flush thresholds, additivity,
+    // and sinks so that loggers not listed in this config revert to inherited behaviour.
+    clearAllLevels();
+    clearAllSinks();
+    clearAllFlushOn();
+    clearAllAdditivity();
+
+    // Step 2: apply explicit levels and sinks from the config.
+    std::set<std::string, std::less<>> configured;
+    for (const LoggerConfig& lc : configs)
+    {
+        const std::string& name = lc.name;
+
+        LoggerPtr logger = getOrCreateLogger(name);
+        if (!logger)
+            continue;
+
+        if (lc.level.has_value())
+            logger->setLevel(*lc.level);
+
+        if (lc.flushOn.has_value())
+            logger->setFlushOn(*lc.flushOn);
+
+        if (auto base = std::dynamic_pointer_cast<LoggerBase>(logger))
+            base->setAdditivity(lc.additivity);
+
+        configureLogger(logger, lc.sinks);
+
+        if (!lc.additivity && lc.sinks.empty())
+            clearSinks(logger);
+
+        configured.insert(name);
+    }
+
+    // Step 3: propagate parent sinks to all loggers not listed in the config,
+    // walking in parent-before-child order so intermediate unconfigured loggers
+    // receive correct sinks before their descendants inherit from them.
+    propagateInheritedSinks(configured);
+}
+
+void LoggerFactoryImpl::configureConfigMonitor(const std::string& filePath,
+                                               std::optional<int> intervalSeconds,
+                                               std::string initialContent,
+                                               ConfigFileMonitor::OnChangeCallback onChange)
+{
+    // Stop and join any previous monitor outside m_monitorLock first.
+    stopConfigMonitor();
+
+    if (!intervalSeconds.has_value() || *intervalSeconds <= 0)
+        return; // Do not poll and do not create any polling threads when omitted or <= 0.
+
+    auto monitor = std::make_shared<ConfigFileMonitor>(
+        std::filesystem::path(filePath),
+        std::chrono::seconds(*intervalSeconds),
+        std::move(initialContent),
+        std::move(onChange));
+
+    {
+        std::lock_guard<std::mutex> lock(m_monitorLock);
+        m_configMonitor = monitor;
+    }
+
+    monitor->start();
+}
+
+std::shared_ptr<ConfigFileMonitor> LoggerFactoryImpl::getConfigMonitor() const
+{
+    // Copy under lock so the monitor remains alive and usable after this method
+    // returns, even if m_configMonitor is later disabled or replaced.
+    std::lock_guard<std::mutex> lock(m_monitorLock);
+    return m_configMonitor;
+}
+
+void LoggerFactoryImpl::updateConfigMonitorInterval(std::optional<int> intervalSeconds)
+{
+    auto monitor = getConfigMonitor();
+    if (!monitor)
+        return;
+
+    const int seconds = (intervalSeconds.has_value() && *intervalSeconds > 0)
+                            ? *intervalSeconds
+                            : 0;
+    monitor->updateInterval(std::chrono::seconds(seconds));
+
+    if (seconds <= 0)
+    {
+        std::lock_guard<std::mutex> lock(m_monitorLock);
+        if (m_configMonitor == monitor)
+            m_configMonitor.reset();
+    }
+}
+
+void LoggerFactoryImpl::stopConfigMonitor()
+{
+    std::shared_ptr<ConfigFileMonitor> monitor;
+    {
+        std::lock_guard<std::mutex> lock(m_monitorLock);
+        monitor = std::move(m_configMonitor);
+    }
+
+    if (monitor)
+        monitor->stop();
+}
+
+bool LoggerFactoryImpl::isConfigMonitorRunning() const
+{
+    auto monitor = getConfigMonitor();
+    return monitor && monitor->isRunning();
+}
+
+std::size_t LoggerFactoryImpl::getConfigMonitorPollCount() const
+{
+    auto monitor = getConfigMonitor();
+    return monitor ? monitor->pollCount() : 0;
+}
+
+void LoggerFactoryImpl::waitForConfigMonitorPollCount(std::size_t targetCount) const
+{
+    auto monitor = getConfigMonitor();
+    if (monitor)
+        monitor->waitForPollCount(targetCount);
+}
+
+void LoggerFactoryImpl::propagateInheritedSinks(
+    const std::set<std::string, std::less<>>& configured) const
+{
     for (const auto& entry : m_hierarchy.getAllLoggersTopDown()) {
         LoggerPtr child = entry.second;
         

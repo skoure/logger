@@ -72,13 +72,15 @@ void ProxyBackend::applyParentSinks(LoggerPtr child, LoggerPtr parent)
 
 void ProxyBackend::clearSinks(LoggerPtr logger)
 {
-    if(!m_realSink){
-        return; // real backend not yet registered or doesn't support managed sinks
+    if (!m_real) return;
+
+    if (auto proxy = std::dynamic_pointer_cast<ProxyLogger>(logger))
+    {
+        if (auto real = proxy->getReal())
+            m_real->clearSinks(real);
     }
-    if (auto proxy = std::dynamic_pointer_cast<ProxyLogger>(logger)) {
-        auto real = proxy->getReal();
-        if (real) m_realSink->clearSinks(real);
-    } else {
-        m_realSink->clearSinks(logger);
+    else
+    {
+        m_real->clearSinks(logger);
     }
 }

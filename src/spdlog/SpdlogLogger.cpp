@@ -10,6 +10,7 @@
 #include <SpdlogLogger.h>
 #include <SpdlogThreadLocal.h>
 #include <spdlog/sinks/stdout_color_sinks.h>
+#include <mutex>
 
 using namespace sk::logger;
 
@@ -49,6 +50,36 @@ spdlog::level::level_enum SpdlogLogger::toSpdlogLevel(Level level)
     }
 }
 
+void SpdlogLogger::setSinks(std::vector<spdlog::sink_ptr> sinks)
+{
+    std::unique_lock<std::shared_mutex> lock(m_sinkMutex);
+    if (m_pLogger)
+        m_pLogger->sinks() = std::move(sinks);
+}
+
+void SpdlogLogger::appendSinks(const std::vector<spdlog::sink_ptr>& sinks)
+{
+    std::unique_lock<std::shared_mutex> lock(m_sinkMutex);
+    if (m_pLogger)
+    {
+        for (const auto& sink : sinks)
+            m_pLogger->sinks().push_back(sink);
+    }
+}
+
+std::vector<spdlog::sink_ptr> SpdlogLogger::getSinks() const
+{
+    std::shared_lock<std::shared_mutex> lock(m_sinkMutex);
+    return m_pLogger ? m_pLogger->sinks() : std::vector<spdlog::sink_ptr>{};
+}
+
+void SpdlogLogger::clearSinks()
+{
+    std::unique_lock<std::shared_mutex> lock(m_sinkMutex);
+    if (m_pLogger)
+        m_pLogger->sinks().clear();
+}
+
 void SpdlogLogger::append(const LogRecord& record)
 {
     // Populate thread-local bridge so custom formatters can read LogRecord fields.
@@ -61,19 +92,22 @@ void SpdlogLogger::append(const LogRecord& record)
     //   - Flush threshold is not delegated to spdlog's flush_on() either; instead,
     //     getFlushOn() walks the parent chain so child loggers inherit the threshold
     //     without needing it set individually on each one.
-    switch (record.level)
     {
-    case Level::Fatal: m_pLogger->critical(record.message); break;
-    case Level::Error: m_pLogger->error   (record.message); break;
-    case Level::Warn:  m_pLogger->warn    (record.message); break;
-    case Level::Info:  m_pLogger->info    (record.message); break;
-    case Level::Debug: m_pLogger->debug   (record.message); break;
-    case Level::Trace: m_pLogger->trace   (record.message); break;
-    }
+        std::shared_lock<std::shared_mutex> lock(m_sinkMutex);
+        switch (record.level)
+        {
+        case Level::Fatal: m_pLogger->critical(record.message); break;
+        case Level::Error: m_pLogger->error   (record.message); break;
+        case Level::Warn:  m_pLogger->warn    (record.message); break;
+        case Level::Info:  m_pLogger->info    (record.message); break;
+        case Level::Debug: m_pLogger->debug   (record.message); break;
+        case Level::Trace: m_pLogger->trace   (record.message); break;
+        }
 
-    auto flushOn = getFlushOn();
-    if (flushOn.has_value() && record.level <= *flushOn)
-        m_pLogger->flush();
+        auto flushOn = getFlushOn();
+        if (flushOn.has_value() && record.level <= *flushOn)
+            m_pLogger->flush();
+    }
 
     // Clear after call to avoid stale data leaking to other threads.
     spdlog_tls::markers = nullptr;

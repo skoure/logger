@@ -43,6 +43,22 @@ struct LoggerConfig
     bool additivity = true;
 };
 
+/**
+ * @struct Config
+ * @brief Top-level parsed JSON configuration including monitoring settings and loggers.
+ *
+ * Produced by JsonConfigParser::parse() and consumed by LoggerConfigurator.
+ * Not part of the public API.
+ */
+struct Config
+{
+    /** Optional monitor/scan interval in seconds. nullopt or 0 disables monitoring. */
+    std::optional<int> monitorIntervalSeconds;
+
+    /** Ordered list of logger configurations parsed from the JSON document. */
+    std::vector<LoggerConfig> loggers;
+};
+
 }} // namespace sk::logger
 
 #endif // SK_LOGGER_CONFIG_H

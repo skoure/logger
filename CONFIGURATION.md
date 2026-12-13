@@ -26,6 +26,7 @@ log->info("Application started");
 
 ```json
 {
+  "monitor_interval": 5,
   "loggers": [
     {
       "name":  "root",
@@ -55,6 +56,64 @@ log->info("Application started");
   ]
 }
 ```
+
+---
+
+## Top-Level Fields
+
+| Field              | Required | Type    | Default | Description |
+|--------------------|----------|---------|---------|-------------|
+| `monitor_interval` | no       | integer | omitted (`0`) | Scan interval in seconds for dynamic config reloading. Omit or set to `0` to disable monitoring (no polling thread is created). Negative or non-integer values throw `ParseException`. |
+| `loggers`          | no       | array   | `[]`    | Ordered list of logger configuration entries. |
+
+---
+
+## Dynamic Configuration Updates
+
+When `LoggerFactory::configureFromJsonFile()` loads a JSON configuration that
+specifies a positive integer `"monitor_interval"` (in seconds), a background
+monitor watches the file for changes and automatically reapplies the
+configuration whenever the file content changes.
+
+```json
+{
+  "monitor_interval": 5,
+  "loggers": [
+    {
+      "name": "root",
+      "level": "INFO",
+      "sinks": [
+        {
+          "type": "console",
+          "pattern": "[%d{%Y-%m-%d %H:%M:%S}] [%p] %m%n"
+        }
+      ]
+    }
+  ]
+}
+```
+
+### Behaviour Details
+
+- **Disabled by default:** If `"monitor_interval"` is omitted or set to `0`, no
+  monitoring occurs and no background polling thread is created.
+- **Cross-platform symlinks & Kubernetes/Helm ConfigMaps:** Works identically on
+  **Linux** and **Windows**. On each scan tick, the monitor reads through the
+  configured path rather than caching a resolved target path, so direct
+  symlinks, symlink retargeting, atomic file replacements, and Kubernetes/Helm
+  ConfigMap `..data` symlink swaps are all detected automatically.
+- **Dynamic interval changes:** Updating `"monitor_interval"` inside the
+  monitored JSON file adjusts the scan interval on the fly. Setting
+  `"monitor_interval"` to `0` or removing it from the updated JSON stops
+  monitoring automatically.
+- **Stopping monitoring:** Calling `LoggerFactory::configureFromJsonFile()`
+  with a configuration that omits `"monitor_interval"` or sets it to `0`,
+  calling `LoggerFactory::configureFromJsonString()`, or shutting down the
+  process stops any active monitor thread cleanly.
+- **Error resilience:** If a subsequent reload fails (for example, the file is
+  temporarily unreadable during an external write, or contains invalid JSON,
+  patterns, or regular expressions), the error is reported to `std::cerr`, the
+  previous valid logger configuration remains active, and monitoring continues.
 
 ---
 
@@ -666,9 +725,11 @@ the logger's level.
 ## Calling Configuration Methods Multiple Times
 
 `LoggerFactory::configureFromJsonFile()` and `LoggerFactory::configureFromJsonString()`
-may be called more than once.  Each call re-applies the configuration: logger
-levels are reset and sinks are replaced. This is safe but not recommended in
-production; prefer a single configuration call at startup.
+may be called more than once, and `configureFromJsonFile()` with `"monitor_interval"`
+uses the same reconfiguration path whenever the config file changes. Each
+application resets logger levels, `flush_on` thresholds, additivity, and sinks
+to match the new configuration. Calling `configureFromJsonString()` also stops
+any active file monitor.
 
 ---
 
