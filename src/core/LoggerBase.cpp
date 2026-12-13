@@ -34,7 +34,7 @@ void dispatchRecord(LoggerBase& logger, const LogRecord& record)
 
 Logger::Level LoggerBase::getLevel() const
 {
-    const int state = m_levelState.load(std::memory_order_acquire);
+    const int state = m_levelState.load();
     if (state != kUnsetLevel)
         return static_cast<Level>(state);
     // parent is a weak_ptr so temporarily convert it to a shared_ptr
@@ -45,17 +45,17 @@ Logger::Level LoggerBase::getLevel() const
 
 void LoggerBase::setLevel(Level level)
 {
-    m_levelState.store(static_cast<int>(level), std::memory_order_release);
+    m_levelState.store(static_cast<int>(level));
 }
 
 void LoggerBase::clearLevel()
 {
-    m_levelState.store(kUnsetLevel, std::memory_order_release);
+    m_levelState.store(kUnsetLevel);
 }
 
 bool LoggerBase::isLevelExplicitlySet() const
 {
-    return m_levelState.load(std::memory_order_acquire) != kUnsetLevel;
+    return m_levelState.load() != kUnsetLevel;
 }
 
 
@@ -66,17 +66,17 @@ void LoggerBase::setParent(std::weak_ptr<Logger> parent)
 
 void LoggerBase::setFlushOn(Level level)
 {
-    m_flushOnState.store(static_cast<int>(level), std::memory_order_release);
+    m_flushOnState.store(static_cast<int>(level));
 }
 
 void LoggerBase::clearFlushOn()
 {
-    m_flushOnState.store(kUnsetLevel, std::memory_order_release);
+    m_flushOnState.store(kUnsetLevel);
 }
 
 std::optional<Logger::Level> LoggerBase::getFlushOn() const
 {
-    const int state = m_flushOnState.load(std::memory_order_acquire);
+    const int state = m_flushOnState.load();
     if (state != kUnsetLevel)
         return static_cast<Level>(state);
     auto parent = m_parent.lock();
@@ -85,12 +85,12 @@ std::optional<Logger::Level> LoggerBase::getFlushOn() const
 
 void LoggerBase::setAdditivity(bool additivity)
 {
-    m_additivity.store(additivity, std::memory_order_release);
+    m_additivity.store(additivity);
 }
 
 bool LoggerBase::getAdditivity() const
 {
-    return m_additivity.load(std::memory_order_acquire);
+    return m_additivity.load();
 }
 
 bool LoggerBase::isFatalEnabled() const { return getLevel() >= Level::Fatal; }

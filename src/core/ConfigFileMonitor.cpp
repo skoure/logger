@@ -112,7 +112,10 @@ void ConfigFileMonitor::stop()
     if (m_thread.joinable() && std::this_thread::get_id() != m_thread.get_id())
         m_thread.join();
 
-    m_pollCv.notify_all();
+    {
+        std::lock_guard<std::mutex> pollLock(m_pollMutex);
+        m_pollCv.notify_all();
+    }
 }
 
 void ConfigFileMonitor::updateInterval(std::chrono::seconds interval)
@@ -131,7 +134,10 @@ void ConfigFileMonitor::updateInterval(std::chrono::seconds interval)
         m_clock->wakeAll();
         if (m_thread.joinable() && std::this_thread::get_id() != m_thread.get_id())
             m_thread.join();
-        m_pollCv.notify_all();
+        {
+            std::lock_guard<std::mutex> pollLock(m_pollMutex);
+            m_pollCv.notify_all();
+        }
         return;
     }
 
@@ -227,8 +233,8 @@ void ConfigFileMonitor::pollOnce()
     {
         std::lock_guard<std::mutex> lock(m_pollMutex);
         ++m_pollCount;
+        m_pollCv.notify_all();
     }
-    m_pollCv.notify_all();
 }
 
 void ConfigFileMonitor::runLoop()
