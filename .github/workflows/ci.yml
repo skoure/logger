@@ -5,6 +5,7 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  workflow_dispatch:    # Adds a "Run workflow" button in the GitHub Actions tab
 
 defaults:
   run:
@@ -27,6 +28,8 @@ jobs:
 
     steps:
       - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0  # Required by SonarQube to blame/detect new code accurately
 
       - name: Set up Python
         uses: actions/setup-python@v6
@@ -67,8 +70,25 @@ jobs:
       - name: Configure
         run: cmake --preset ${{ matrix.preset }}
 
-      - name: Build
+      # Generate compile_commands.json (preferred for CMake C/C++ SonarQube analysis)
+      - name: Build (Linux with compile commands)
+        if: runner.os == 'Linux'
+        run: cmake --build --preset ${{ matrix.preset }}-release -- -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
+
+      - name: Build (Windows)
+        if: runner.os == 'Windows'
         run: cmake --build --preset ${{ matrix.preset }}-release
 
       - name: Test
         run: ctest --preset ${{ matrix.preset }}-test
+
+      - name: SonarQube Scan
+        if: runner.os == 'Linux'
+        uses: SonarSource/sonarqube-scan-action@v7
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+          SONAR_HOST_URL: ${{ vars.SONAR_HOST_URL }} # Omit this line if using SonarQube Cloud
+        with:
+          args: >
+            -Dsonar.cfamily.compile-commands=build/compile_commands.json
+            ${{ github.event_name != 'pull_request' && format('-Dsonar.branch.name={0}', github.ref_name) || '' }}
