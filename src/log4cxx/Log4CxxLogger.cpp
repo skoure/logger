@@ -77,6 +77,17 @@ bool Log4CxxLogger::isLevelExplicitlySet() const
     return m_pLogger->getLevel() != nullptr;
 }
 
+void Log4CxxLogger::setAdditivity(bool additivity)
+{
+    if (m_pLogger)
+        m_pLogger->setAdditivity(additivity);
+}
+
+bool Log4CxxLogger::getAdditivity() const
+{
+    return m_pLogger ? m_pLogger->getAdditivity() : true;
+}
+
 void Log4CxxLogger::append(const LogRecord& record)
 {
     // When flush_on is configured, set immediateFlush on each WriterAppender
@@ -92,6 +103,15 @@ void Log4CxxLogger::append(const LogRecord& record)
         {
             auto* wa = dynamic_cast<log4cxx::WriterAppender*>(appender.get());
             if (wa) wa->setImmediateFlush(shouldFlush);
+        }
+    }
+    else
+    {
+        auto appenders = m_pLogger->getAllAppenders();
+        for (const log4cxx::AppenderPtr& appender : appenders)
+        {
+            auto* wa = dynamic_cast<log4cxx::WriterAppender*>(appender.get());
+            if (wa) wa->setImmediateFlush(true);
         }
     }
 

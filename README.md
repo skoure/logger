@@ -49,14 +49,19 @@ int main() {
 
 ## Runtime Configuration
 
-The facade supports JSON-driven configuration of logger levels and output sinks.
+The facade supports JSON-driven configuration of logger levels and output sinks,
+including optional dynamic config reloading via `"monitor_interval"` (in seconds).
 
 ```cpp
 #include <logger/LoggerFactory.h>
 
-// Call once at startup, before retrieving any loggers
+// Call once at startup, before retrieving any loggers.
+// If the JSON defines "monitor_interval": 5, changes are reloaded every 5s
+// (supporting regular files, symlinks, and Kubernetes/Helm ConfigMaps on Linux & Windows).
 sk::logger::LoggerFactory::configureFromJsonFile("config/logger.json");
 ```
+
+When `"monitor_interval"` is omitted or `0`, no background polling thread is created.
 
 For programmatic output to an ostream across all loggers (including loggers with
 additivity disabled), use `LoggerFactory::addOstreamSink()` — see

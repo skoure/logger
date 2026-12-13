@@ -44,6 +44,12 @@ void SimpleLogger::setSinks(std::vector<SimpleSink> sinks)
     m_sinks = std::move(sinks);
 }
 
+std::vector<SimpleSink> SimpleLogger::getSinks() const
+{
+    std::scoped_lock<std::mutex> lock(m_sinkMutex);
+    return m_sinks;
+}
+
 void SimpleLogger::writeToStream(std::ostream& os,
                                  const CompiledPattern& pattern,
                                  const LogRecord& record) const

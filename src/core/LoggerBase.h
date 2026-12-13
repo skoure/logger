@@ -13,6 +13,7 @@
 #include <logger/Logger.h>
 #include <logger/LevelNames.h>
 #include <LogRecord.h>
+#include <atomic>
 #include <memory>
 #include <optional>
 #include <stdarg.h>
@@ -165,12 +166,12 @@ protected:
 	std::weak_ptr<Logger> m_parent;
 
 private:
+    static constexpr int kUnsetLevel = -1;
     static LevelNames     s_levelNames;
 
-    Level                 m_level              = Level::Info;
-    bool                  m_levelExplicitlySet = false;
-    std::optional<Level>  m_flushOn;
-    bool                  m_additivity         = true;
+    std::atomic<int>      m_levelState{kUnsetLevel};
+    std::atomic<int>      m_flushOnState{kUnsetLevel};
+    std::atomic<bool>     m_additivity{true};
 
     /**
      * @brief Formats the message, builds a LogRecord, and calls append().

@@ -34,28 +34,28 @@ void dispatchRecord(LoggerBase& logger, const LogRecord& record)
 
 Logger::Level LoggerBase::getLevel() const
 {
-    if (m_levelExplicitlySet)
-        return m_level;
-	// parent is a weak_ptr so temporarily convert it to a shared_ptr
-	// so it can be safely referenced.  ie m_parent.lock().
+    const int state = m_levelState.load(std::memory_order_acquire);
+    if (state != kUnsetLevel)
+        return static_cast<Level>(state);
+    // parent is a weak_ptr so temporarily convert it to a shared_ptr
+    // so it can be safely referenced.  ie m_parent.lock().
     auto parent = m_parent.lock();
     return parent ? parent->getLevel() : Level::Info;
 }
 
 void LoggerBase::setLevel(Level level)
 {
-    m_level              = level;
-    m_levelExplicitlySet = true;
+    m_levelState.store(static_cast<int>(level), std::memory_order_release);
 }
 
 void LoggerBase::clearLevel()
 {
-    m_levelExplicitlySet = false;
+    m_levelState.store(kUnsetLevel, std::memory_order_release);
 }
 
 bool LoggerBase::isLevelExplicitlySet() const
 {
-    return m_levelExplicitlySet;
+    return m_levelState.load(std::memory_order_acquire) != kUnsetLevel;
 }
 
 
@@ -64,25 +64,33 @@ void LoggerBase::setParent(std::weak_ptr<Logger> parent)
 	m_parent = std::move(parent); 	
 }
 
-void LoggerBase::setFlushOn(Level level) { m_flushOn = level; }
-void LoggerBase::clearFlushOn()          { m_flushOn.reset(); }
+void LoggerBase::setFlushOn(Level level)
+{
+    m_flushOnState.store(static_cast<int>(level), std::memory_order_release);
+}
+
+void LoggerBase::clearFlushOn()
+{
+    m_flushOnState.store(kUnsetLevel, std::memory_order_release);
+}
 
 std::optional<Logger::Level> LoggerBase::getFlushOn() const
 {
-    if (m_flushOn.has_value())
-        return m_flushOn;
+    const int state = m_flushOnState.load(std::memory_order_acquire);
+    if (state != kUnsetLevel)
+        return static_cast<Level>(state);
     auto parent = m_parent.lock();
     return parent ? parent->getFlushOn() : std::nullopt;
 }
 
 void LoggerBase::setAdditivity(bool additivity)
 {
-    m_additivity = additivity;
+    m_additivity.store(additivity, std::memory_order_release);
 }
 
 bool LoggerBase::getAdditivity() const
 {
-    return m_additivity;
+    return m_additivity.load(std::memory_order_acquire);
 }
 
 bool LoggerBase::isFatalEnabled() const { return getLevel() >= Level::Fatal; }

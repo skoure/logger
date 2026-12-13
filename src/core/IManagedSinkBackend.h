@@ -26,8 +26,8 @@ namespace sk { namespace logger {
  * @brief Extended interface for backends where LoggerFactoryImpl manages sink inheritance.
  *
  * Implement this when the factory should call applyParentSinks() at logger
- * creation time and clearSinks() at the start of each configure() call.
- * Backends that manage their own appender hierarchy do not need to implement this.
+ * creation time. Backends that manage their own appender hierarchy do not need
+ * to implement this.
  */
 class IManagedSinkBackend : public ILoggerBackend {
 public:
@@ -37,20 +37,10 @@ public:
      * Called after a new child logger is created so it inherits the parent's
      * current sink configuration.
      *
-     * @param child  Newly created child logger.
+     * @param child  Newly constructed child logger.
      * @param parent Parent logger whose sinks should be inherited.
      */
     virtual void applyParentSinks(LoggerPtr child, LoggerPtr parent) = 0;
-
-    /**
-     * @brief Remove all sinks from the given logger.
-     *
-     * Called at the start of each configure() call to establish a clean slate
-     * before the new configuration is applied.
-     *
-     * @param logger Logger whose sinks should be cleared.
-     */
-    virtual void clearSinks(LoggerPtr logger) = 0;
 };
 
 }} // namespace sk::logger

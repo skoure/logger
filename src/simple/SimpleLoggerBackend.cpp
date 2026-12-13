@@ -40,9 +40,9 @@ void SimpleLoggerBackend::applyParentSinks(LoggerPtr child, LoggerPtr parent)
         return;
     }
 
-    // 2. Fetch the read-only references
-    const auto& childSinks  = childSimple->getSinks();
-    const auto& parentSinks = parentSimple->getSinks();
+    // 2. Fetch thread-safe copies of the current sinks
+    const auto childSinks  = childSimple->getSinks();
+    const auto parentSinks = parentSimple->getSinks();
 
     // 3. Create a combined buffer and allocate memory upfront
     std::vector<SimpleSink> combinedSinks;

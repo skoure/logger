@@ -11,12 +11,15 @@
 #define SK_LOGGER_FACTORY_IMPL_H
 
 #include <logger/Logger.h>
+#include <ConfigFileMonitor.h>
 #include <ILoggerBackend.h>
+#include <LoggerConfig.h>
 #include <ProxyBackend.h>
 #include <LoggerHierarchy.h>
 #include <SinkConfig.h>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <set>
 #include <string>
 #include <vector>
@@ -36,57 +39,52 @@ public:
     LoggerPtr getLogger(const std::string& name);
 
     /**
-     * @brief Forward a sink configuration request to the active backend.
-     *
-     * Called by LoggerConfigurator after setLevel() has been applied.
-     *
-     * @param logger Logger instance to configure.
-     * @param sinks  Ordered list of sink descriptors.
+     * @brief Atomically apply a parsed logger configuration under m_factoryLock.
      */
-    void configureLogger(LoggerPtr logger, const std::vector<SinkConfig>& sinks);
+    void applyConfiguration(const std::vector<LoggerConfig>& configs);
 
-    /**
-     * @brief Remove all sinks from a logger.
-     * @param logger Logger instance whose sinks should be cleared.
-     */
-    void clearSinks(LoggerPtr logger);
+    void configureConfigMonitor(const std::string& filePath,
+                                std::optional<int> intervalSeconds,
+                                std::string initialContent,
+                                ConfigFileMonitor::OnChangeCallback onChange);
 
-    /**
-     * @brief Clear the explicitly-set level on every logger so all revert to
-     * inherited behaviour before a new configuration is applied.
-     */
-    void clearAllLevels();
-
-    /**
-     * @brief Remove all sinks from every logger in the hierarchy.
-     *
-     * Called at the start of configure() to establish a clean slate.
-     */
-    void clearAllSinks();
-
-    /**
-     * @brief Clear the flush_on threshold on every logger so all revert to
-     * no-flush behaviour before a new configuration is applied.
-     */
-    void clearAllFlushOn();
-
-    /**
-     * @brief Propagate sinks top-down to loggers not listed in @p configured.
-     *
-     * Walks all loggers in parent-before-child order and calls applyParentSinks()
-     * for any logger whose name is not in the configured set.
-     *
-     * @param configured Set of logger names that received explicit sinks this cycle.
-     */
-    void propagateInheritedSinks(const std::set<std::string>& configured);
+    void updateConfigMonitorInterval(std::optional<int> intervalSeconds);
+    void stopConfigMonitor();
+    bool isConfigMonitorRunning() const;
+    std::size_t getConfigMonitorPollCount() const;
+    void waitForConfigMonitorPollCount(std::size_t targetCount) const;
 
 private:
     LoggerFactoryImpl();
     ~LoggerFactoryImpl();
 
-    std::mutex                    m_factoryLock;
-    LoggerHierarchy               m_hierarchy;
-    std::unique_ptr<ProxyBackend> m_proxyBackend;
+    LoggerPtr getOrCreateLogger(const std::string& name);
+    void configureLogger(LoggerPtr logger, const std::vector<SinkConfig>& sinks) const;
+    void clearSinks(LoggerPtr logger) const;
+
+    void clearAllLevels() const;
+    void clearAllSinks() const;
+    void clearAllFlushOn() const;
+    void clearAllAdditivity() const;
+    void propagateInheritedSinks(const std::set<std::string>& configured) const;
+
+    /**
+     * @brief Return a retained reference to the active config monitor.
+     *
+     * The shared_ptr is copied while m_monitorLock protects access to
+     * m_configMonitor. The returned reference keeps the monitor alive while
+     * callers inspect or stop it, even if it is disabled or replaced after this
+     * method returns. Locking protects pointer access only; monitor operations
+     * are intentionally performed after the lock is released.
+     */
+    std::shared_ptr<ConfigFileMonitor> getConfigMonitor() const;
+
+    std::mutex                            m_factoryLock;
+    LoggerHierarchy                       m_hierarchy;
+    std::unique_ptr<ProxyBackend>         m_proxyBackend;
+
+    mutable std::mutex                    m_monitorLock;
+    std::shared_ptr<ConfigFileMonitor>    m_configMonitor;
 
 };
 

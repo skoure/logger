@@ -20,7 +20,7 @@ namespace sk { namespace logger {
 
 /**
  * @class JsonConfigParser
- * @brief Parses a JSON logging configuration into a vector of LoggerConfig.
+ * @brief Parses a complete JSON logging configuration into Config.
  *
  * Expects the JSON document to have the structure:
  * @code
@@ -53,9 +53,9 @@ public:
      * Throws ParseException if the file cannot be opened.
      *
      * @param filePath Path to the JSON configuration file.
-     * @return Ordered vector of LoggerConfig parsed from the file.
+     * @return Config containing monitor settings and logger entries.
      */
-    static std::vector<LoggerConfig> parse(const std::string& filePath);
+    static Config parse(const std::string& filePath);
 
     /**
      * @brief Parse a JSON config from an input stream.
@@ -63,9 +63,9 @@ public:
      * Throws ParseException on malformed JSON or an unrecognised level string.
      *
      * @param stream Readable stream containing JSON data.
-     * @return Ordered vector of LoggerConfig parsed from the stream.
+     * @return Config containing monitor settings and logger entries.
      */
-    static std::vector<LoggerConfig> parse(std::istream& stream);
+    static Config parse(std::istream& stream);
 
 private:
     JsonConfigParser() = delete;

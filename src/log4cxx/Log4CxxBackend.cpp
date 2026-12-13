@@ -216,6 +216,16 @@ void Log4CxxBackend::configureLogger(LoggerPtr loggerPtr,
     }
 }
 
+void Log4CxxBackend::clearSinks(LoggerPtr loggerPtr)
+{
+    auto* l4Logger = dynamic_cast<Log4CxxLogger*>(loggerPtr.get());
+    if (!l4Logger) return;
+
+    log4cxx::LoggerPtr internalLogger = l4Logger->getInternalLogger();
+    if (internalLogger)
+        internalLogger->removeAllAppenders();
+}
+
 void sk::logger::useLog4CxxBackend()
 {
     LoggerFactoryImpl::getInstance().setBackend(std::make_unique<Log4CxxBackend>());

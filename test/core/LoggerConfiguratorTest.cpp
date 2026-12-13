@@ -11,7 +11,9 @@
 #include <logger/LoggerFactory.h>
 #include <logger/Logger.h>
 #include <LoggerConfigurator.h>
+#include <LoggerFactoryImpl.h>
 #include <LoggerBase.h>
+#include <filesystem>
 #include <fstream>
 #include <sstream>
 #include <stdexcept>
@@ -19,11 +21,25 @@
 
 using namespace sk::logger;
 
+static std::string toJsonPath(const std::string& path)
+{
+    std::string escaped;
+    escaped.reserve(path.size());
+    for (char ch : path)
+    {
+        if (ch == '\\' || ch == '"')
+            escaped.push_back('\\');
+        escaped.push_back(ch);
+    }
+    return escaped;
+}
+
 class LoggerConfiguratorTest : public ::testing::Test {
 protected:
     std::vector<std::string> cleanupFiles;
 
     void TearDown() override {
+        LoggerFactoryImpl::getInstance().stopConfigMonitor();
         if (!cleanupFiles.empty()) {
             LoggerFactory::configureFromJsonString(R"({"loggers":[]})");
             for (const auto& filePath : cleanupFiles) {
@@ -38,10 +54,7 @@ protected:
     }
 };
 
-// ---------------------------------------------------------------------------
 // Tests
-// ---------------------------------------------------------------------------
-
 TEST_F(LoggerConfiguratorTest, LevelFromJsonAppliedToNamedLogger)
 {
     LoggerConfigurator::configureFromJsonString(R"({
@@ -138,18 +151,6 @@ TEST_F(LoggerConfiguratorTest, PublicApiFileOverloadViaLoggerFactory)
     LoggerPtr logger = LoggerFactory::getLogger("LogCfgTest.FactoryFile");
     ASSERT_NE(logger, nullptr);
     EXPECT_EQ(logger->getLevel(), Logger::Level::Warn);
-}
-
-// ---------------------------------------------------------------------------
-// Helper: replace backslashes with forward slashes for JSON embedding
-// ---------------------------------------------------------------------------
-static std::string toJsonPath(const std::string& p)
-{
-    std::string out;
-    out.reserve(p.size());
-    for (char c : p)
-        out += (c == '\\') ? '/' : c;
-    return out;
 }
 
 TEST_F(LoggerConfiguratorTest, ReconfigureUpdatesPreexistingChildSinks)

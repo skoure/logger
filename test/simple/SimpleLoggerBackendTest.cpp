@@ -112,7 +112,7 @@ TEST_F(SimpleLoggerBackendTest, ConsoleSinkDefaultHasColorFalse)
 
     backend.configureLogger(logger, {sc});
 
-    const auto& sinks = sl->getSinks();
+    const auto sinks = sl->getSinks();
     ASSERT_EQ(sinks.size(), 1u);
     EXPECT_FALSE(sinks[0].isColor()) << "Default console sink should have color=false";
 }
@@ -130,7 +130,7 @@ TEST_F(SimpleLoggerBackendTest, ConsoleSinkColorTrueSetsFlag)
 
     backend.configureLogger(logger, {sc});
 
-    const auto& sinks = sl->getSinks();
+    const auto sinks = sl->getSinks();
     ASSERT_EQ(sinks.size(), 1u);
     EXPECT_TRUE(sinks[0].isColor()) << "color=true should set the color flag on the sink";
 }
@@ -255,7 +255,7 @@ TEST_F(SimpleLoggerBackendTest, SinkConfigLevelCopiedToSimpleSink)
 
     backend.configureLogger(logger, {sc});
 
-    const auto& sinks = sl->getSinks();
+    const auto sinks = sl->getSinks();
     ASSERT_EQ(sinks.size(), 1u);
     ASSERT_TRUE(sinks[0].getLevel().has_value());
     EXPECT_EQ(*sinks[0].getLevel(), Logger::Level::Error);
@@ -519,7 +519,7 @@ TEST_F(SimpleLoggerBackendTest, SinkConfigMarkerFilterCopiedToSimpleSink)
 
     auto* sl = dynamic_cast<SimpleLogger*>(logger.get());
     ASSERT_NE(sl, nullptr);
-    const auto& sinks = sl->getSinks();
+    const auto sinks = sl->getSinks();
     ASSERT_EQ(sinks.size(), 1u);
     ASSERT_EQ(sinks[0].getFilters().size(), 1u);
     auto markerFilter = std::dynamic_pointer_cast<const MarkerFilter>(

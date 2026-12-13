@@ -38,6 +38,7 @@
 #include <stdexcept>
 #include <string>
 #include <vector>
+#include <fstream>
 
 using namespace sk::logger;
 
@@ -250,18 +251,8 @@ void SpdlogBackend::applyParentSinks(LoggerPtr child, LoggerPtr parent)
         return;
     }
 
-    auto childInternal  = childSpdlog->getInternalLogger();
-    auto parentInternal = parentSpdlog->getInternalLogger();
-
-    if (!childInternal || !parentInternal) {
-        return;
-    }
-
-    const auto& parentSinks = parentInternal->sinks();
-    
-    for (const auto& sink : parentSinks) {
-        childInternal->sinks().push_back(sink);
-    }
+    const auto parentSinks = parentSpdlog->getSinks();
+    childSpdlog->appendSinks(parentSinks);
 }
 
 
@@ -355,15 +346,13 @@ void SpdlogBackend::configureLogger(LoggerPtr loggerPtr,
     }
 
     if (!newSinks.empty())
-        internalLogger->sinks() = newSinks;
+        spLogger->setSinks(std::move(newSinks));
 }
 
 void SpdlogBackend::clearSinks(LoggerPtr logger)
 {
     auto* sl = dynamic_cast<SpdlogLogger*>(logger.get());
-    if (!sl) return;
-    auto internal = sl->getInternalLogger();
-    if (internal) internal->sinks().clear();
+    if (sl) sl->clearSinks();
 }
 
 void sk::logger::useSpdlogBackend()

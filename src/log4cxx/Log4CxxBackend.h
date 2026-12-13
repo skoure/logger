@@ -19,6 +19,7 @@ public:
     LoggerBasePtr createLogger(const std::string& name) override;
     void configureLogger(LoggerPtr logger,
                          const std::vector<SinkConfig>& sinks) override;
+    void clearSinks(LoggerPtr logger) override;
 };
 
 /**

@@ -10,80 +10,72 @@
 #include "LoggerConfigurator.h"
 #include "JsonConfigParser.h"
 #include "LoggerFactoryImpl.h"
-#include "LoggerBase.h"
 
-#include <logger/Logger.h>
+#include <logger/Exceptions.h>
 
+#include <filesystem>
 #include <fstream>
-#include <set>
+#include <iterator>
 #include <sstream>
 #include <string>
 
 using namespace sk::logger;
 
 // ---------------------------------------------------------------------------
-// LoggerConfigurator::configureFromJsonString — all apply logic lives here
+// LoggerConfigurator::configureFromJsonString
 // ---------------------------------------------------------------------------
 
 void LoggerConfigurator::configureFromJsonString(const std::string& json)
 {
     std::istringstream iss(json);
-    std::vector<LoggerConfig> configs = JsonConfigParser::parse(iss);
+    Config parsed = JsonConfigParser::parse(iss);
 
     LoggerFactoryImpl& impl = LoggerFactoryImpl::getInstance();
-
-    // Step 1: clean slate — clear all explicit levels, flush thresholds, and sinks
-    // so that loggers not listed in this config revert to inherited behaviour.
-    impl.clearAllLevels();
-    impl.clearAllSinks();
-    impl.clearAllFlushOn();
-
-    // Step 2: apply explicit levels and sinks from the config.
-    std::set<std::string> configured;
-    for (const LoggerConfig& lc : configs)
-    {
-        const std::string& name = lc.name;
-
-        LoggerPtr logger = impl.getLogger(name);
-        if (!logger)
-            continue;
-
-        if (lc.level.has_value())
-            logger->setLevel(*lc.level);
-
-        if (lc.flushOn.has_value())
-            logger->setFlushOn(*lc.flushOn);
-
-        // Additivity is internal — set it on the LoggerBase implementation
-        if (auto base = std::dynamic_pointer_cast<LoggerBase>(logger))
-            base->setAdditivity(lc.additivity);
-
-        impl.configureLogger(logger, lc.sinks);
-
-        // The configuration contains an empty list of sinks and additivity is disabled,
-        // so we clear the sinks for this logger.
-        if (!lc.additivity && lc.sinks.empty())
-            impl.clearSinks(logger);
-            
-        configured.insert(name);
-    }
-
-    // Step 3: propagate parent sinks to all loggers not listed in the config,
-    // walking in parent-before-child order so intermediate unconfigured loggers
-    // receive correct sinks before their descendants inherit from them.
-    impl.propagateInheritedSinks(configured);
+    impl.stopConfigMonitor();
+    impl.applyConfiguration(parsed.loggers);
 }
 
 // ---------------------------------------------------------------------------
-// LoggerConfigurator::configureFromJsonFile — reads file, delegates
+// LoggerConfigurator::reloadFromJsonString — invoked by ConfigFileMonitor
+// ---------------------------------------------------------------------------
+
+void LoggerConfigurator::reloadFromJsonString(const std::string& json)
+{
+    std::istringstream iss(json);
+    Config parsed = JsonConfigParser::parse(iss);
+
+    LoggerFactoryImpl& impl = LoggerFactoryImpl::getInstance();
+    impl.applyConfiguration(parsed.loggers);
+    impl.updateConfigMonitorInterval(parsed.monitorIntervalSeconds);
+}
+
+// ---------------------------------------------------------------------------
+// LoggerConfigurator::configureFromJsonFile
 // ---------------------------------------------------------------------------
 
 void LoggerConfigurator::configureFromJsonFile(const std::string& filePath)
 {
-    std::ifstream file(filePath);
+    std::ifstream file(std::filesystem::path(filePath), std::ios::binary);
     if (!file.is_open())
-        throw std::runtime_error(
+        throw ParseException(
             "LoggerConfigurator: cannot open '" + filePath + "'");
-    configureFromJsonString(std::string(std::istreambuf_iterator<char>(file),
-                                        std::istreambuf_iterator<char>()));
+
+    std::string content((std::istreambuf_iterator<char>(file)),
+                        std::istreambuf_iterator<char>());
+    if (file.bad())
+        throw ParseException(
+            "LoggerConfigurator: I/O error reading '" + filePath + "'");
+
+    std::istringstream iss(content);
+    Config parsed = JsonConfigParser::parse(iss);
+
+    LoggerFactoryImpl& impl = LoggerFactoryImpl::getInstance();
+    impl.applyConfiguration(parsed.loggers);
+    impl.configureConfigMonitor(
+        filePath,
+        parsed.monitorIntervalSeconds,
+        std::move(content),
+        [](const std::string& updatedContent) {
+            reloadFromJsonString(updatedContent);
+        });
 }

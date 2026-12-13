@@ -14,7 +14,10 @@
 #include <logger/MarkerFactory.h>
 #include <algorithm>
 #include <cctype>
+#include <cstdint>
+#include <cstddef>
 #include <fstream>
+#include <limits>
 #include <regex>
 #include <sstream>
 
@@ -162,26 +165,93 @@ static std::vector<std::shared_ptr<const Filter>> parseFilters(const json& filte
     return filters;
 }
 
+static std::optional<int> parseMonitorInterval(const json& config)
+{
+    if (!config.contains("monitor_interval"))
+        return std::nullopt;
+
+    const json& node = config["monitor_interval"];
+    if (!node.is_number_integer())
+        throw ParseException("JsonConfigParser: 'monitor_interval' must be an integer");
+
+    if (node.is_number_unsigned())
+    {
+        const uint64_t val = node.get<uint64_t>();
+        if (val > static_cast<uint64_t>(std::numeric_limits<int>::max()))
+            throw ParseException("JsonConfigParser: 'monitor_interval' exceeds maximum integer value");
+        return static_cast<int>(val);
+    }
+
+    const int64_t val = node.get<int64_t>();
+    if (val < 0 || val > std::numeric_limits<int>::max())
+        throw ParseException("JsonConfigParser: 'monitor_interval' must be >= 0");
+
+    return static_cast<int>(val);
+}
+
+static void validateSinkConfig(const SinkConfig& sink)
+{
+    if (sink.type.empty())
+        throw ParseException("JsonConfigParser: sink 'type' is required");
+
+    if (sink.type != "console" && sink.type != "file" && sink.type != "rotating_file")
+        throw ParseException("JsonConfigParser: unknown sink type '" + sink.type + "'");
+
+    if (sink.type == "file" || sink.type == "rotating_file")
+    {
+        const auto path = sink.properties.find("path");
+        if (path == sink.properties.end() || path->second.empty())
+            throw ParseException("JsonConfigParser: '" + sink.type + "' sink requires a non-empty 'path'");
+    }
+
+    if (sink.type == "rotating_file")
+    {
+        for (const char* key : {"max_size", "max_files"})
+        {
+            const auto value = sink.properties.find(key);
+            if (value == sink.properties.end())
+                continue;
+
+            try
+            {
+                std::size_t consumed = 0;
+                unsigned long parsed = std::stoul(value->second, &consumed);
+                if (consumed != value->second.size() || parsed == 0)
+                    throw ParseException("JsonConfigParser: '" + std::string(key) + "' must be a positive integer");
+            }
+            catch (const ParseException&)
+            {
+                throw;
+            }
+            catch (const std::exception&)
+            {
+                throw ParseException("JsonConfigParser: '" + std::string(key) + "' must be a positive integer");
+            }
+        }
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Stream overload — main parsing logic
 // ---------------------------------------------------------------------------
 
-std::vector<LoggerConfig> JsonConfigParser::parse(std::istream& stream)
+Config JsonConfigParser::parse(std::istream& stream)
 {
-    json doc;
+    json jsonConfig;
     try {
-        stream >> doc;
+        stream >> jsonConfig;
     } catch (const json::parse_error& ex) {
         throw ParseException(
             std::string("JsonConfigParser: malformed JSON: ") + ex.what());
     }
 
-    std::vector<LoggerConfig> result;
+    Config config;
+    config.monitorIntervalSeconds = parseMonitorInterval(jsonConfig);
 
-    if (!doc.contains("loggers") || !doc["loggers"].is_array())
-        return result;
+    if (!jsonConfig.contains("loggers") || !jsonConfig["loggers"].is_array())
+        return config;
 
-    for (const auto& loggerNode : doc["loggers"])
+    for (const auto& loggerNode : jsonConfig["loggers"])
     {
         LoggerConfig lc;
 
@@ -232,21 +302,18 @@ std::vector<LoggerConfig> JsonConfigParser::parse(std::istream& stream)
                     }
                 }
 
+                validateSinkConfig(sc);
                 lc.sinks.push_back(std::move(sc));
             }
         }
 
-        result.push_back(std::move(lc));
+        config.loggers.push_back(std::move(lc));
     }
 
-    return result;
+    return config;
 }
 
-// ---------------------------------------------------------------------------
-// File path overload — delegates to stream overload
-// ---------------------------------------------------------------------------
-
-std::vector<LoggerConfig> JsonConfigParser::parse(const std::string& filePath)
+Config JsonConfigParser::parse(const std::string& filePath)
 {
     std::ifstream file(filePath);
     if (!file.is_open())

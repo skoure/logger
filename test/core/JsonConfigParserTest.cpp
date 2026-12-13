@@ -21,7 +21,7 @@
 using namespace sk::logger;
 
 // Helper: parse from inline string
-static std::vector<LoggerConfig> parseString(const std::string& json)
+static Config parseString(const std::string& json)
 {
     std::istringstream iss(json);
     return JsonConfigParser::parse(iss);
@@ -41,26 +41,26 @@ static const MarkerFilter& markerFilterAt(const SinkConfig& sink, std::size_t in
 
 TEST(JsonConfigParserTest, ParsesRootLoggerNameAndLevel)
 {
-    auto configs = parseString(R"({
+    auto config = parseString(R"({
         "loggers": [{"name":"root","level":"INFO","sinks":[]}]
     })");
-    ASSERT_EQ(configs.size(), 1u);
-    EXPECT_EQ(configs[0].name,  "root");
-    EXPECT_EQ(configs[0].level, Logger::Level::Info);
+    ASSERT_EQ(config.loggers.size(), 1u);
+    EXPECT_EQ(config.loggers[0].name,  "root");
+    EXPECT_EQ(config.loggers[0].level, Logger::Level::Info);
 }
 
 TEST(JsonConfigParserTest, ParsesConsoleSinkTypeAndPattern)
 {
-    auto configs = parseString(R"({
+    auto config = parseString(R"({
         "loggers": [{
             "name":"root","level":"WARN",
             "sinks":[{"type":"console","pattern":"[%p] %m%n"}]
         }]
     })");
-    ASSERT_EQ(configs.size(), 1u);
-    ASSERT_EQ(configs[0].sinks.size(), 1u);
-    EXPECT_EQ(configs[0].sinks[0].type,    "console");
-    EXPECT_EQ(configs[0].sinks[0].pattern, "[%p] %m%n");
+    ASSERT_EQ(config.loggers.size(), 1u);
+    ASSERT_EQ(config.loggers[0].sinks.size(), 1u);
+    EXPECT_EQ(config.loggers[0].sinks[0].type,    "console");
+    EXPECT_EQ(config.loggers[0].sinks[0].pattern, "[%p] %m%n");
 }
 
 TEST(JsonConfigParserTest, ValidatesMarkerPatternOptionsDuringConfigParsing)
@@ -83,7 +83,7 @@ TEST(JsonConfigParserTest, MarkerLikeDateSpecifierIsNotParsedAsMarkerOptions)
 
 TEST(JsonConfigParserTest, ParsesFileSinkWithPath)
 {
-    auto configs = parseString(R"({
+    auto config = parseString(R"({
         "loggers":[{
             "name":"App","level":"DEBUG",
             "sinks":[{
@@ -92,9 +92,9 @@ TEST(JsonConfigParserTest, ParsesFileSinkWithPath)
             }]
         }]
     })");
-    ASSERT_EQ(configs.size(), 1u);
-    ASSERT_EQ(configs[0].sinks.size(), 1u);
-    const auto& sink = configs[0].sinks[0];
+    ASSERT_EQ(config.loggers.size(), 1u);
+    ASSERT_EQ(config.loggers[0].sinks.size(), 1u);
+    const auto& sink = config.loggers[0].sinks[0];
     EXPECT_EQ(sink.type, "file");
     ASSERT_NE(sink.properties.count("path"), 0u);
     EXPECT_EQ(sink.properties.at("path"), "logs/app.log");
@@ -102,7 +102,7 @@ TEST(JsonConfigParserTest, ParsesFileSinkWithPath)
 
 TEST(JsonConfigParserTest, ParsesRotatingFileSinkProperties)
 {
-    auto configs = parseString(R"({
+    auto config = parseString(R"({
         "loggers":[{
             "name":"App.DB","level":"ERROR",
             "sinks":[{
@@ -116,8 +116,8 @@ TEST(JsonConfigParserTest, ParsesRotatingFileSinkProperties)
             }]
         }]
     })");
-    ASSERT_EQ(configs.size(), 1u);
-    const auto& sink = configs[0].sinks[0];
+    ASSERT_EQ(config.loggers.size(), 1u);
+    const auto& sink = config.loggers[0].sinks[0];
     EXPECT_EQ(sink.type, "rotating_file");
     EXPECT_EQ(sink.properties.at("path"),      "logs/db.log");
     EXPECT_EQ(sink.properties.at("max_size"),  "5242880");
@@ -126,40 +126,40 @@ TEST(JsonConfigParserTest, ParsesRotatingFileSinkProperties)
 
 TEST(JsonConfigParserTest, EmptySinksArrayIsNotAnError)
 {
-    auto configs = parseString(R"({
+    auto config = parseString(R"({
         "loggers":[{"name":"App.SQL","level":"TRACE","sinks":[]}]
     })");
-    ASSERT_EQ(configs.size(), 1u);
-    EXPECT_TRUE(configs[0].sinks.empty());
+    ASSERT_EQ(config.loggers.size(), 1u);
+    EXPECT_TRUE(config.loggers[0].sinks.empty());
 }
 
 TEST(JsonConfigParserTest, MultipleLoggersPreservesOrder)
 {
-    auto configs = parseString(R"({
+    auto config = parseString(R"({
         "loggers":[
             {"name":"root",  "level":"INFO",  "sinks":[]},
             {"name":"App",   "level":"DEBUG", "sinks":[]},
             {"name":"App.DB","level":"WARN",  "sinks":[]}
         ]
     })");
-    ASSERT_EQ(configs.size(), 3u);
-    EXPECT_EQ(configs[0].name, "root");
-    EXPECT_EQ(configs[1].name, "App");
-    EXPECT_EQ(configs[2].name, "App.DB");
+    ASSERT_EQ(config.loggers.size(), 3u);
+    EXPECT_EQ(config.loggers[0].name, "root");
+    EXPECT_EQ(config.loggers[1].name, "App");
+    EXPECT_EQ(config.loggers[2].name, "App.DB");
 }
 
 TEST(JsonConfigParserTest, UnknownJsonFieldsAreIgnored)
 {
-    auto configs = parseString(R"({
+    auto config = parseString(R"({
         "version":1,
         "loggers":[{
             "name":"root","level":"INFO","sinks":[],
             "extraField":"ignored"
         }]
     })");
-    ASSERT_EQ(configs.size(), 1u);
-    EXPECT_EQ(configs[0].name,  "root");
-    EXPECT_EQ(configs[0].level, Logger::Level::Info);
+    ASSERT_EQ(config.loggers.size(), 1u);
+    EXPECT_EQ(config.loggers[0].name,  "root");
+    EXPECT_EQ(config.loggers[0].level, Logger::Level::Info);
 }
 
 // ---------------------------------------------------------------------------
@@ -186,14 +186,14 @@ TEST(JsonConfigParserTest, ThrowsOnMalformedJson)
 
 TEST(JsonConfigParserTest, EmptyLoggersArrayReturnsEmptyVector)
 {
-    auto configs = parseString(R"({"loggers":[]})");
-    EXPECT_TRUE(configs.empty());
+    auto config = parseString(R"({"loggers":[]})");
+    EXPECT_TRUE(config.loggers.empty());
 }
 
 TEST(JsonConfigParserTest, MissingLoggersKeyReturnsEmptyVector)
 {
-    auto configs = parseString(R"({})");
-    EXPECT_TRUE(configs.empty());
+    auto config = parseString(R"({})");
+    EXPECT_TRUE(config.loggers.empty());
 }
 
 // ---------------------------------------------------------------------------
@@ -202,29 +202,29 @@ TEST(JsonConfigParserTest, MissingLoggersKeyReturnsEmptyVector)
 
 TEST(JsonConfigParserTest, BooleanTruePropertyStoredAsString)
 {
-    auto configs = parseString(R"({
+    auto config = parseString(R"({
         "loggers":[{
             "name":"root","level":"INFO",
             "sinks":[{"type":"console","pattern":"%m","properties":{"color":true}}]
         }]
     })");
-    ASSERT_EQ(configs[0].sinks[0].properties.at("color"), "true");
+    ASSERT_EQ(config.loggers[0].sinks[0].properties.at("color"), "true");
 }
 
 TEST(JsonConfigParserTest, BooleanFalsePropertyStoredAsString)
 {
-    auto configs = parseString(R"({
+    auto config = parseString(R"({
         "loggers":[{
             "name":"root","level":"INFO",
             "sinks":[{"type":"console","pattern":"%m","properties":{"color":false}}]
         }]
     })");
-    ASSERT_EQ(configs[0].sinks[0].properties.at("color"), "false");
+    ASSERT_EQ(config.loggers[0].sinks[0].properties.at("color"), "false");
 }
 
 TEST(JsonConfigParserTest, IntegerPropertyStoredAsString)
 {
-    auto configs = parseString(R"({
+    auto config = parseString(R"({
         "loggers":[{
             "name":"root","level":"INFO",
             "sinks":[{
@@ -233,7 +233,7 @@ TEST(JsonConfigParserTest, IntegerPropertyStoredAsString)
             }]
         }]
     })");
-    const auto& props = configs[0].sinks[0].properties;
+    const auto& props = config.loggers[0].sinks[0].properties;
     EXPECT_EQ(props.at("max_size"),  "10485760");
     EXPECT_EQ(props.at("max_files"), "5");
 }
@@ -241,13 +241,13 @@ TEST(JsonConfigParserTest, IntegerPropertyStoredAsString)
 TEST(JsonConfigParserTest, StringPropertyValueStillWorks)
 {
     // Regression: string values must still be accepted after adding bool/int support.
-    auto configs = parseString(R"({
+    auto config = parseString(R"({
         "loggers":[{
             "name":"root","level":"INFO",
             "sinks":[{"type":"console","pattern":"%m","properties":{"color":"true"}}]
         }]
     })");
-    ASSERT_EQ(configs[0].sinks[0].properties.at("color"), "true");
+    ASSERT_EQ(config.loggers[0].sinks[0].properties.at("color"), "true");
 }
 
 // ---------------------------------------------------------------------------
@@ -256,21 +256,21 @@ TEST(JsonConfigParserTest, StringPropertyValueStillWorks)
 
 TEST(JsonConfigParserTest, LoggerLevelParsedAsEnum)
 {
-    auto configs = parseString(R"({
+    auto config = parseString(R"({
         "loggers":[{"name":"root","level":"WARN","sinks":[]}]
     })");
-    ASSERT_EQ(configs.size(), 1u);
-    ASSERT_TRUE(configs[0].level.has_value());
-    EXPECT_EQ(*configs[0].level, Logger::Level::Warn);
+    ASSERT_EQ(config.loggers.size(), 1u);
+    ASSERT_TRUE(config.loggers[0].level.has_value());
+    EXPECT_EQ(*config.loggers[0].level, Logger::Level::Warn);
 }
 
 TEST(JsonConfigParserTest, LoggerLevelAbsentIsNullopt)
 {
-    auto configs = parseString(R"({
+    auto config = parseString(R"({
         "loggers":[{"name":"root","sinks":[]}]
     })");
-    ASSERT_EQ(configs.size(), 1u);
-    EXPECT_FALSE(configs[0].level.has_value());
+    ASSERT_EQ(config.loggers.size(), 1u);
+    EXPECT_FALSE(config.loggers[0].level.has_value());
 }
 
 TEST(JsonConfigParserTest, AllLoggerLevelStringsMapCorrectly)
@@ -287,21 +287,21 @@ TEST(JsonConfigParserTest, AllLoggerLevelStringsMapCorrectly)
     for (const auto& c : cases)
     {
         std::string json = std::string(R"({"loggers":[{"name":"root","level":")") + c.str + R"(","sinks":[]}]})";
-        auto cfgs = parseString(json);
-        ASSERT_EQ(cfgs.size(), 1u);
-        ASSERT_TRUE(cfgs[0].level.has_value()) << "level=" << c.str;
-        EXPECT_EQ(*cfgs[0].level, c.expected) << "level=" << c.str;
+        auto config = parseString(json);
+        ASSERT_EQ(config.loggers.size(), 1u);
+        ASSERT_TRUE(config.loggers[0].level.has_value()) << "level=" << c.str;
+        EXPECT_EQ(*config.loggers[0].level, c.expected) << "level=" << c.str;
     }
 }
 
 TEST(JsonConfigParserTest, FlushOnParsedAsEnum)
 {
-    auto configs = parseString(R"({
+    auto config = parseString(R"({
         "loggers":[{"name":"root","level":"INFO","flush_on":"ERROR","sinks":[]}]
     })");
-    ASSERT_EQ(configs.size(), 1u);
-    ASSERT_TRUE(configs[0].flushOn.has_value());
-    EXPECT_EQ(*configs[0].flushOn, Logger::Level::Error);
+    ASSERT_EQ(config.loggers.size(), 1u);
+    ASSERT_TRUE(config.loggers[0].flushOn.has_value());
+    EXPECT_EQ(*config.loggers[0].flushOn, Logger::Level::Error);
 }
 
 TEST(JsonConfigParserTest, UnknownLoggerLevelThrows)
@@ -337,20 +337,20 @@ TEST(JsonConfigParserTest, LevelIsCaseInsensitive)
     for (const auto& c : cases)
     {
         std::string json = std::string(R"({"loggers":[{"name":"root","level":")") + c.str + R"(","sinks":[]}]})";
-        auto cfgs = parseString(json);
-        ASSERT_EQ(cfgs.size(), 1u);
-        ASSERT_TRUE(cfgs[0].level.has_value()) << "level=" << c.str;
-        EXPECT_EQ(*cfgs[0].level, c.expected) << "level=" << c.str;
+        auto config = parseString(json);
+        ASSERT_EQ(config.loggers.size(), 1u);
+        ASSERT_TRUE(config.loggers[0].level.has_value()) << "level=" << c.str;
+        EXPECT_EQ(*config.loggers[0].level, c.expected) << "level=" << c.str;
     }
 }
 
 TEST(JsonConfigParserTest, FlushOnAbsentIsNullopt)
 {
-    auto configs = parseString(R"({
+    auto config = parseString(R"({
         "loggers":[{"name":"root","level":"INFO","sinks":[]}]
     })");
-    ASSERT_EQ(configs.size(), 1u);
-    EXPECT_FALSE(configs[0].flushOn.has_value());
+    ASSERT_EQ(config.loggers.size(), 1u);
+    EXPECT_FALSE(config.loggers[0].flushOn.has_value());
 }
 
 // ---------------------------------------------------------------------------
@@ -359,34 +359,34 @@ TEST(JsonConfigParserTest, FlushOnAbsentIsNullopt)
 
 TEST(JsonConfigParserTest, SinkLevelParsedAsEnum)
 {
-    auto configs = parseString(R"({
+    auto config = parseString(R"({
         "loggers":[{
             "name":"root","level":"DEBUG",
             "sinks":[{"type":"console","level":"WARN","pattern":"%m"}]
         }]
     })");
-    ASSERT_EQ(configs.size(), 1u);
-    ASSERT_EQ(configs[0].sinks.size(), 1u);
-    ASSERT_TRUE(configs[0].sinks[0].level.has_value());
-    EXPECT_EQ(*configs[0].sinks[0].level, Logger::Level::Warn);
+    ASSERT_EQ(config.loggers.size(), 1u);
+    ASSERT_EQ(config.loggers[0].sinks.size(), 1u);
+    ASSERT_TRUE(config.loggers[0].sinks[0].level.has_value());
+    EXPECT_EQ(*config.loggers[0].sinks[0].level, Logger::Level::Warn);
 }
 
 TEST(JsonConfigParserTest, SinkLevelAbsentIsNullopt)
 {
-    auto configs = parseString(R"({
+    auto config = parseString(R"({
         "loggers":[{
             "name":"root","level":"DEBUG",
             "sinks":[{"type":"console","pattern":"%m"}]
         }]
     })");
-    ASSERT_EQ(configs.size(), 1u);
-    ASSERT_EQ(configs[0].sinks.size(), 1u);
-    EXPECT_FALSE(configs[0].sinks[0].level.has_value());
+    ASSERT_EQ(config.loggers.size(), 1u);
+    ASSERT_EQ(config.loggers[0].sinks.size(), 1u);
+    EXPECT_FALSE(config.loggers[0].sinks[0].level.has_value());
 }
 
 TEST(JsonConfigParserTest, MixedSinkLevels)
 {
-    auto configs = parseString(R"({
+    auto config = parseString(R"({
         "loggers":[{
             "name":"root","level":"DEBUG",
             "sinks":[
@@ -395,11 +395,11 @@ TEST(JsonConfigParserTest, MixedSinkLevels)
             ]
         }]
     })");
-    ASSERT_EQ(configs.size(), 1u);
-    ASSERT_EQ(configs[0].sinks.size(), 2u);
-    EXPECT_TRUE(configs[0].sinks[0].level.has_value());
-    EXPECT_EQ(*configs[0].sinks[0].level, Logger::Level::Warn);
-    EXPECT_FALSE(configs[0].sinks[1].level.has_value());
+    ASSERT_EQ(config.loggers.size(), 1u);
+    ASSERT_EQ(config.loggers[0].sinks.size(), 2u);
+    EXPECT_TRUE(config.loggers[0].sinks[0].level.has_value());
+    EXPECT_EQ(*config.loggers[0].sinks[0].level, Logger::Level::Warn);
+    EXPECT_FALSE(config.loggers[0].sinks[1].level.has_value());
 }
 
 // ---------------------------------------------------------------------------
@@ -408,24 +408,24 @@ TEST(JsonConfigParserTest, MixedSinkLevels)
 
 TEST(JsonConfigParserTest, MarkerFilterArrayParsed)
 {
-    auto configs = parseString(R"({
+    auto config = parseString(R"({
         "loggers":[{
             "name":"root",
             "sinks":[{"type":"console","filters":[{"type":"marker","names":["SECURITY","AUDIT"]}],"pattern":"%m"}]
         }]
     })");
-    ASSERT_EQ(configs.size(), 1u);
-    ASSERT_EQ(configs[0].sinks.size(), 1u);
-    ASSERT_EQ(configs[0].sinks[0].filters.size(), 1u);
-    EXPECT_EQ(markerFilterAt(configs[0].sinks[0], 0).getMarkers().size(), 2u);
-    EXPECT_EQ(markerFilterAt(configs[0].sinks[0], 0).getMarkers()[0]->getName(), "SECURITY");
-    EXPECT_EQ(markerFilterAt(configs[0].sinks[0], 0).getMarkers()[1]->getName(), "AUDIT");
-    EXPECT_EQ(markerFilterAt(configs[0].sinks[0], 0).getMode(), FilterMode::Include);
+    ASSERT_EQ(config.loggers.size(), 1u);
+    ASSERT_EQ(config.loggers[0].sinks.size(), 1u);
+    ASSERT_EQ(config.loggers[0].sinks[0].filters.size(), 1u);
+    EXPECT_EQ(markerFilterAt(config.loggers[0].sinks[0], 0).getMarkers().size(), 2u);
+    EXPECT_EQ(markerFilterAt(config.loggers[0].sinks[0], 0).getMarkers()[0]->getName(), "SECURITY");
+    EXPECT_EQ(markerFilterAt(config.loggers[0].sinks[0], 0).getMarkers()[1]->getName(), "AUDIT");
+    EXPECT_EQ(markerFilterAt(config.loggers[0].sinks[0], 0).getMode(), FilterMode::Include);
 }
 
 TEST(JsonConfigParserTest, FilterArrayParsesMultipleTypedEntries)
 {
-    auto configs = parseString(R"({
+    auto config = parseString(R"({
         "loggers":[{
             "name":"root",
             "sinks":[{"type":"console","filters":[
@@ -435,84 +435,84 @@ TEST(JsonConfigParserTest, FilterArrayParsesMultipleTypedEntries)
         }]
     })");
 
-    ASSERT_EQ(configs.size(), 1u);
-    ASSERT_EQ(configs[0].sinks.size(), 1u);
-    ASSERT_EQ(configs[0].sinks[0].filters.size(), 2u);
-    EXPECT_EQ(markerFilterAt(configs[0].sinks[0], 0).getMarkers()[0]->getName(), "SECURITY");
-    EXPECT_EQ(markerFilterAt(configs[0].sinks[0], 0).getMode(), FilterMode::Include);
-    EXPECT_EQ(markerFilterAt(configs[0].sinks[0], 1).getMarkers()[0]->getName(), "DEBUG");
-    EXPECT_EQ(markerFilterAt(configs[0].sinks[0], 1).getMode(), FilterMode::Exclude);
+    ASSERT_EQ(config.loggers.size(), 1u);
+    ASSERT_EQ(config.loggers[0].sinks.size(), 1u);
+    ASSERT_EQ(config.loggers[0].sinks[0].filters.size(), 2u);
+    EXPECT_EQ(markerFilterAt(config.loggers[0].sinks[0], 0).getMarkers()[0]->getName(), "SECURITY");
+    EXPECT_EQ(markerFilterAt(config.loggers[0].sinks[0], 0).getMode(), FilterMode::Include);
+    EXPECT_EQ(markerFilterAt(config.loggers[0].sinks[0], 1).getMarkers()[0]->getName(), "DEBUG");
+    EXPECT_EQ(markerFilterAt(config.loggers[0].sinks[0], 1).getMode(), FilterMode::Exclude);
 }
 
 TEST(JsonConfigParserTest, MarkerFilterSingleStringParsed)
 {
-    auto configs = parseString(R"({
+    auto config = parseString(R"({
         "loggers":[{
             "name":"root",
             "sinks":[{"type":"console","filters":[{"type":"marker","names":"SECURITY"}],"pattern":"%m"}]
         }]
     })");
-    ASSERT_EQ(configs.size(), 1u);
-    ASSERT_EQ(configs[0].sinks.size(), 1u);
-    ASSERT_EQ(configs[0].sinks[0].filters.size(), 1u);
-    ASSERT_EQ(markerFilterAt(configs[0].sinks[0], 0).getMarkers().size(), 1u);
-    EXPECT_EQ(markerFilterAt(configs[0].sinks[0], 0).getMarkers()[0]->getName(), "SECURITY");
+    ASSERT_EQ(config.loggers.size(), 1u);
+    ASSERT_EQ(config.loggers[0].sinks.size(), 1u);
+    ASSERT_EQ(config.loggers[0].sinks[0].filters.size(), 1u);
+    ASSERT_EQ(markerFilterAt(config.loggers[0].sinks[0], 0).getMarkers().size(), 1u);
+    EXPECT_EQ(markerFilterAt(config.loggers[0].sinks[0], 0).getMarkers()[0]->getName(), "SECURITY");
 }
 
 TEST(JsonConfigParserTest, MarkerFilterWhitespaceTrimmed)
 {
-    auto configs = parseString(R"({
+    auto config = parseString(R"({
         "loggers":[{
             "name":"root",
             "sinks":[{"type":"console","filters":[{"type":"marker","names":[" SECURITY "," AUDIT "]}],"pattern":"%m"}]
         }]
     })");
-    ASSERT_EQ(configs.size(), 1u);
-    ASSERT_EQ(configs[0].sinks.size(), 1u);
-    ASSERT_EQ(markerFilterAt(configs[0].sinks[0], 0).getMarkers().size(), 2u);
-    EXPECT_EQ(markerFilterAt(configs[0].sinks[0], 0).getMarkers()[0]->getName(), "SECURITY");
-    EXPECT_EQ(markerFilterAt(configs[0].sinks[0], 0).getMarkers()[1]->getName(), "AUDIT");
+    ASSERT_EQ(config.loggers.size(), 1u);
+    ASSERT_EQ(config.loggers[0].sinks.size(), 1u);
+    ASSERT_EQ(markerFilterAt(config.loggers[0].sinks[0], 0).getMarkers().size(), 2u);
+    EXPECT_EQ(markerFilterAt(config.loggers[0].sinks[0], 0).getMarkers()[0]->getName(), "SECURITY");
+    EXPECT_EQ(markerFilterAt(config.loggers[0].sinks[0], 0).getMarkers()[1]->getName(), "AUDIT");
 }
 
 TEST(JsonConfigParserTest, MarkerFilterEmptyNamesSkipped)
 {
-    auto configs = parseString(R"({
+    auto config = parseString(R"({
         "loggers":[{
             "name":"root",
             "sinks":[{"type":"console","filters":[{"type":"marker","names":["SECURITY","","   ","AUDIT"]}],"pattern":"%m"}]
         }]
     })");
-    ASSERT_EQ(configs.size(), 1u);
-    ASSERT_EQ(configs[0].sinks.size(), 1u);
-    ASSERT_EQ(markerFilterAt(configs[0].sinks[0], 0).getMarkers().size(), 2u);
+    ASSERT_EQ(config.loggers.size(), 1u);
+    ASSERT_EQ(config.loggers[0].sinks.size(), 1u);
+    ASSERT_EQ(markerFilterAt(config.loggers[0].sinks[0], 0).getMarkers().size(), 2u);
 }
 
 TEST(JsonConfigParserTest, MarkerFilterExcludeModeParsed)
 {
-    auto configs = parseString(R"({
+    auto config = parseString(R"({
         "loggers":[{
             "name":"root",
             "sinks":[{"type":"console","filters":[{"type":"marker","names":["DEBUG","TRACE"],"mode":"exclude"}],"pattern":"%m"}]
         }]
     })");
-    ASSERT_EQ(configs.size(), 1u);
-    ASSERT_EQ(configs[0].sinks.size(), 1u);
-    EXPECT_EQ(markerFilterAt(configs[0].sinks[0], 0).getMarkers().size(), 2u);
-    EXPECT_EQ(markerFilterAt(configs[0].sinks[0], 0).getMode(), FilterMode::Exclude);
+    ASSERT_EQ(config.loggers.size(), 1u);
+    ASSERT_EQ(config.loggers[0].sinks.size(), 1u);
+    EXPECT_EQ(markerFilterAt(config.loggers[0].sinks[0], 0).getMarkers().size(), 2u);
+    EXPECT_EQ(markerFilterAt(config.loggers[0].sinks[0], 0).getMode(), FilterMode::Exclude);
 }
 
 TEST(JsonConfigParserTest, MarkerFilterDefaultModeInclude)
 {
-    auto configs = parseString(R"({
+    auto config = parseString(R"({
         "loggers":[{
             "name":"root",
             "sinks":[{"type":"console","filters":[{"type":"marker","names":["DEBUG","TRACE"]}],"pattern":"%m"}]
         }]
     })");
-    ASSERT_EQ(configs.size(), 1u);
-    ASSERT_EQ(configs[0].sinks.size(), 1u);
-    ASSERT_EQ(configs[0].sinks[0].filters.size(), 1u);
-    EXPECT_EQ(markerFilterAt(configs[0].sinks[0], 0).getMode(), FilterMode::Include);
+    ASSERT_EQ(config.loggers.size(), 1u);
+    ASSERT_EQ(config.loggers[0].sinks.size(), 1u);
+    ASSERT_EQ(config.loggers[0].sinks[0].filters.size(), 1u);
+    EXPECT_EQ(markerFilterAt(config.loggers[0].sinks[0], 0).getMode(), FilterMode::Include);
 }
 
 TEST(JsonConfigParserTest, MarkerFilterUnknownModeThrows)
@@ -587,33 +587,33 @@ TEST(JsonConfigParserTest, MarkerFilterModeMustBeString)
 
 TEST(JsonConfigParserTest, MarkerFilterAbsentIsEmpty)
 {
-    auto configs = parseString(R"({
+    auto config = parseString(R"({
         "loggers":[{
             "name":"root",
             "sinks":[{"type":"console","pattern":"%m"}]
         }]
     })");
-    ASSERT_EQ(configs.size(), 1u);
-    ASSERT_EQ(configs[0].sinks.size(), 1u);
-    EXPECT_TRUE(configs[0].sinks[0].filters.empty());
+    ASSERT_EQ(config.loggers.size(), 1u);
+    ASSERT_EQ(config.loggers[0].sinks.size(), 1u);
+    EXPECT_TRUE(config.loggers[0].sinks[0].filters.empty());
 }
 
 TEST(JsonConfigParserTest, EmptyFiltersArrayMeansNoFiltering)
 {
-    auto configs = parseString(R"({
+    auto config = parseString(R"({
         "loggers":[{
             "name":"root",
             "sinks":[{"type":"console","filters":[],"pattern":"%m"}]
         }]
     })");
-    ASSERT_EQ(configs.size(), 1u);
-    ASSERT_EQ(configs[0].sinks.size(), 1u);
-    EXPECT_TRUE(configs[0].sinks[0].filters.empty());
+    ASSERT_EQ(config.loggers.size(), 1u);
+    ASSERT_EQ(config.loggers[0].sinks.size(), 1u);
+    EXPECT_TRUE(config.loggers[0].sinks[0].filters.empty());
 }
 
 TEST(JsonConfigParserTest, MarkerFilterCombinesWithLevel)
 {
-    auto configs = parseString(R"({
+    auto config = parseString(R"({
         "loggers":[{
             "name":"root",
             "sinks":[{"type":"file","pattern":"%m","level":"WARN",
@@ -621,24 +621,24 @@ TEST(JsonConfigParserTest, MarkerFilterCombinesWithLevel)
                      "properties":{"path":"/tmp/x.log"}}]
         }]
     })");
-    ASSERT_EQ(configs.size(), 1u);
-    ASSERT_EQ(configs[0].sinks.size(), 1u);
-    ASSERT_TRUE(configs[0].sinks[0].level.has_value());
-    EXPECT_EQ(*configs[0].sinks[0].level, Logger::Level::Warn);
-    ASSERT_EQ(configs[0].sinks[0].filters.size(), 1u);
-    EXPECT_EQ(markerFilterAt(configs[0].sinks[0], 0).getMarkers().size(), 1u);
-    EXPECT_EQ(markerFilterAt(configs[0].sinks[0], 0).getMarkers()[0]->getName(), "SECURITY");
-    EXPECT_EQ(markerFilterAt(configs[0].sinks[0], 0).getMode(), FilterMode::Exclude);
+    ASSERT_EQ(config.loggers.size(), 1u);
+    ASSERT_EQ(config.loggers[0].sinks.size(), 1u);
+    ASSERT_TRUE(config.loggers[0].sinks[0].level.has_value());
+    EXPECT_EQ(*config.loggers[0].sinks[0].level, Logger::Level::Warn);
+    ASSERT_EQ(config.loggers[0].sinks[0].filters.size(), 1u);
+    EXPECT_EQ(markerFilterAt(config.loggers[0].sinks[0], 0).getMarkers().size(), 1u);
+    EXPECT_EQ(markerFilterAt(config.loggers[0].sinks[0], 0).getMarkers()[0]->getName(), "SECURITY");
+    EXPECT_EQ(markerFilterAt(config.loggers[0].sinks[0], 0).getMode(), FilterMode::Exclude);
 }
 
 TEST(JsonConfigParserTest, ParsesLoggerNameAndMessageRegexFilters)
 {
-    auto configs = parseString(R"({"loggers":[{"name":"root","sinks":[{"type":"console","filters":[
+    auto config = parseString(R"({"loggers":[{"name":"root","sinks":[{"type":"console","filters":[
         {"type":"logger_name","names":["App.Database"],"mode":"exclude"},
         {"type":"message_regex","pattern":"^timeout","mode":"include"}
     ]}]}]})");
 
-    const auto& filters = configs[0].sinks[0].filters;
+    const auto& filters = config.loggers[0].sinks[0].filters;
     ASSERT_EQ(filters.size(), 2u);
     auto loggerNames = std::dynamic_pointer_cast<const LoggerNameFilter>(filters[0]);
     auto regex = std::dynamic_pointer_cast<const RegexFilter>(filters[1]);
@@ -655,4 +655,68 @@ TEST(JsonConfigParserTest, InvalidMessageRegexThrows)
     EXPECT_THROW(parseString(R"({"loggers":[{"name":"root","sinks":[{"type":"console","filters":[
         {"type":"message_regex","pattern":"["}
     ]}]}]})"), ParseException);
+}
+
+// ---------------------------------------------------------------------------
+// monitor_interval parsing
+// ---------------------------------------------------------------------------
+
+TEST(JsonConfigParserTest, MonitorIntervalOmittedIsNullopt)
+{
+    std::istringstream iss(R"({"loggers":[{"name":"root","level":"INFO","sinks":[]}]})");
+    Config cfg = JsonConfigParser::parse(iss);
+    EXPECT_FALSE(cfg.monitorIntervalSeconds.has_value());
+    EXPECT_EQ(cfg.loggers.size(), 1u);
+}
+
+TEST(JsonConfigParserTest, MonitorIntervalPositiveIntegerParsed)
+{
+    std::istringstream iss(R"({"monitor_interval":15,"loggers":[{"name":"root","level":"INFO","sinks":[]}]})");
+    Config cfg = JsonConfigParser::parse(iss);
+    ASSERT_TRUE(cfg.monitorIntervalSeconds.has_value());
+    EXPECT_EQ(*cfg.monitorIntervalSeconds, 15);
+    EXPECT_EQ(cfg.loggers.size(), 1u);
+}
+
+TEST(JsonConfigParserTest, MonitorIntervalZeroIsAllowed)
+{
+    std::istringstream iss(R"({"monitor_interval":0,"loggers":[]})");
+    Config cfg = JsonConfigParser::parse(iss);
+    ASSERT_TRUE(cfg.monitorIntervalSeconds.has_value());
+    EXPECT_EQ(*cfg.monitorIntervalSeconds, 0);
+}
+
+TEST(JsonConfigParserTest, MonitorIntervalNegativeThrows)
+{
+    std::istringstream iss(R"({"monitor_interval":-1,"loggers":[]})");
+    EXPECT_THROW(JsonConfigParser::parse(iss), ParseException);
+}
+
+TEST(JsonConfigParserTest, MonitorIntervalNonIntegerThrows)
+{
+    for (const char* invalidJson : {
+             R"({"monitor_interval":"5","loggers":[]})",
+             R"({"monitor_interval":true,"loggers":[]})",
+             R"({"monitor_interval":1.5,"loggers":[]})",
+             R"({"monitor_interval":{},"loggers":[]})"
+         })
+    {
+        std::istringstream iss(invalidJson);
+        EXPECT_THROW(JsonConfigParser::parse(iss), ParseException) << invalidJson;
+    }
+}
+
+TEST(JsonConfigParserTest, SinkMissingTypeThrows)
+{
+    EXPECT_THROW(parseString(R"({"loggers":[{"name":"root","sinks":[{"pattern":"%m"}]}]})"), ParseException);
+}
+
+TEST(JsonConfigParserTest, SinkUnknownTypeThrows)
+{
+    EXPECT_THROW(parseString(R"({"loggers":[{"name":"root","sinks":[{"type":"unknown","pattern":"%m"}]}]})"), ParseException);
+}
+
+TEST(JsonConfigParserTest, FileSinkMissingPathThrows)
+{
+    EXPECT_THROW(parseString(R"({"loggers":[{"name":"root","sinks":[{"type":"file","pattern":"%m"}]}]})"), ParseException);
 }

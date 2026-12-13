@@ -56,6 +56,16 @@ public:
     virtual void configureLogger(LoggerPtr /*logger*/,
                                  const std::vector<SinkConfig>& /*sinks*/) {}
 
+    /**
+     * @brief Remove all sinks/appenders from the given logger.
+     *
+     * Called at the start of each configuration cycle so loggers omitted from
+     * a new config do not retain stale sinks.
+     *
+     * @param logger Logger instance whose sinks should be cleared.
+     */
+    virtual void clearSinks(LoggerPtr /*logger*/) {}
+
 };
 
 }} // namespace sk::logger

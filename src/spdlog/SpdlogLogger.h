@@ -12,6 +12,8 @@
 
 #include <LoggerBase.h>
 #include <spdlog/spdlog.h>
+#include <shared_mutex>
+#include <vector>
 
 namespace sk { namespace logger {
 
@@ -36,6 +38,23 @@ public:
 
     std::shared_ptr<spdlog::logger> getInternalLogger() const { return m_pLogger; }
 
+    /** @brief Thread-safely replace this logger's spdlog sinks. */
+    void setSinks(std::vector<spdlog::sink_ptr> sinks);
+
+    /** @brief Thread-safely append sinks (e.g. inherited parent sinks). */
+    void appendSinks(const std::vector<spdlog::sink_ptr>& sinks);
+
+    /** @brief Thread-safely return a copy of this logger's spdlog sinks.
+     *
+     * The returned vector and its sink pointers are detached from the logger's
+     * sink storage. Modifying the vector or replacing sinks on the logger does
+     * not affect the other copy.
+     */
+    std::vector<spdlog::sink_ptr> getSinks() const;
+
+    /** @brief Thread-safely remove all sinks from this logger. */
+    void clearSinks();
+
     static spdlog::level::level_enum toSpdlogLevel(Level level);
 
 protected:
@@ -44,6 +63,7 @@ protected:
 private:
     std::shared_ptr<spdlog::logger> m_pLogger;
     std::string                     m_name;
+    mutable std::shared_mutex       m_sinkMutex;
 };
 
 }} // namespace sk::logger

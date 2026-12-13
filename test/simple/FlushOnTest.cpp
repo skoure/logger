@@ -191,7 +191,7 @@ TEST(FlushOnTest, JsonParserParsesFlushOn)
     std::istringstream iss(R"({
         "loggers":[{"name":"root","level":"INFO","flush_on":"WARN","sinks":[]}]
     })");
-    auto configs = JsonConfigParser::parse(iss);
+    auto configs = JsonConfigParser::parse(iss).loggers;
     ASSERT_EQ(configs.size(), 1u);
     EXPECT_EQ(configs[0].flushOn, Logger::Level::Warn);
 }
@@ -201,7 +201,7 @@ TEST(FlushOnTest, JsonParserMissingFlushOnIsEmpty)
     std::istringstream iss(R"({
         "loggers":[{"name":"root","level":"INFO","sinks":[]}]
     })");
-    auto configs = JsonConfigParser::parse(iss);
+    auto configs = JsonConfigParser::parse(iss).loggers;
     ASSERT_EQ(configs.size(), 1u);
     EXPECT_FALSE(configs[0].flushOn.has_value());
 }
