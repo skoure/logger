@@ -17,6 +17,7 @@
 #include <ProxyBackend.h>
 #include <LoggerHierarchy.h>
 #include <SinkConfig.h>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -66,7 +67,7 @@ private:
     void clearAllSinks() const;
     void clearAllFlushOn() const;
     void clearAllAdditivity() const;
-    void propagateInheritedSinks(const std::set<std::string>& configured) const;
+    void propagateInheritedSinks(const std::set<std::string, std::less<>>& configured) const;
 
     /**
      * @brief Return a retained reference to the active config monitor.

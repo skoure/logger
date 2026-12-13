@@ -184,7 +184,7 @@ void LoggerFactoryImpl::applyConfiguration(const std::vector<LoggerConfig>& conf
     clearAllAdditivity();
 
     // Step 2: apply explicit levels and sinks from the config.
-    std::set<std::string> configured;
+    std::set<std::string, std::less<>> configured;
     for (const LoggerConfig& lc : configs)
     {
         const std::string& name = lc.name;
@@ -299,7 +299,8 @@ void LoggerFactoryImpl::waitForConfigMonitorPollCount(std::size_t targetCount) c
         monitor->waitForPollCount(targetCount);
 }
 
-void LoggerFactoryImpl::propagateInheritedSinks(const std::set<std::string>& configured) const
+void LoggerFactoryImpl::propagateInheritedSinks(
+    const std::set<std::string, std::less<>>& configured) const
 {
     for (const auto& entry : m_hierarchy.getAllLoggersTopDown()) {
         LoggerPtr child = entry.second;

@@ -71,10 +71,8 @@ public:
     /** @brief Advance the fake clock by @p delta and wake waiting threads. */
     void advance(duration delta)
     {
-        {
-            std::lock_guard<std::mutex> lock(m_mutex);
-            m_now += delta;
-        }
+        std::lock_guard<std::mutex> lock(m_mutex);
+        m_now += delta;
         m_cv.notify_all();
     }
 
