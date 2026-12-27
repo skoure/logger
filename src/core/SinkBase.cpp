@@ -50,10 +50,16 @@ void SinkBase::write(const LogRecord& record,
     if (!FilterEvaluator::passesAll(filters_, record))
         return;
 
-    const std::string rendered = LogRecordPattern::render(compiledPattern_, record);
+    const std::string rendered = renderRecord(compiledPattern_, record);
     writeOutput(record, rendered);
     if (flushOn.has_value() && record.level <= *flushOn)
         flushOutput();
+}
+
+std::string SinkBase::renderRecord(const CompiledPattern& pattern,
+                                   const LogRecord& record) const
+{
+    return LogRecordPattern::render(pattern, record);
 }
 
 void SinkBase::flush()

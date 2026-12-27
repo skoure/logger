@@ -9,7 +9,8 @@
  */
 #include "ConsoleSink.h"
 
-#include <string>
+#include "LogRecordPattern.h"
+
 #include <utility>
 
 namespace {
@@ -19,7 +20,7 @@ const char* levelToAnsiCode(sk::logger::Logger::Level level)
     using sk::logger::Logger;
     switch (level)
     {
-    case Logger::Level::Fatal: return "\x1b[35m";
+    case Logger::Level::Fatal: return "\x1b[37;41m";
     case Logger::Level::Error: return "\x1b[31m";
     case Logger::Level::Warn:  return "\x1b[33m";
     case Logger::Level::Info:  return "\x1b[32m";
@@ -44,17 +45,21 @@ ConsoleSink::ConsoleSink(std::shared_ptr<std::ostream> stream,
 {
 }
 
-void ConsoleSink::writeOutput(const LogRecord& record, std::string_view rendered)
+std::string ConsoleSink::renderRecord(const CompiledPattern& pattern,
+                                      const LogRecord& record) const
 {
     if (!color_)
-    {
-        OstreamSink::writeOutput(record, rendered);
-        return;
-    }
+        return SinkBase::renderRecord(pattern, record);
 
-    const std::string colored = std::string(levelToAnsiCode(
-        record.level)) + std::string(rendered) + "\x1b[0m";
-    OstreamSink::writeOutput(record, colored);
+    const char* const levelColor = levelToAnsiCode(record.level);
+    RenderOptions options;
+    options.decorateField = [levelColor](
+        LogRecordField field, std::string_view) -> FieldDecoration {
+        if (field != LogRecordField::Level || *levelColor == '\0')
+            return {};
+        return {levelColor, "\x1b[0m"};
+    };
+    return LogRecordPattern::render(pattern, record, options);
 }
 
 } // namespace sk::logger

@@ -24,7 +24,7 @@ public:
      * @param pattern Canonical log pattern.
      * @param level Optional maximum accepted severity.
      * @param filters Filters that must all accept a record.
-     * @param color Whether to wrap output in level-based ANSI color codes.
+     * @param color Whether to colorize only the rendered level text.
      */
     ConsoleSink(std::shared_ptr<std::ostream> stream, std::string pattern,
                 std::optional<Logger::Level> level = std::nullopt,
@@ -38,7 +38,8 @@ public:
     bool isColor() const { return color_; }
 
 protected:
-    void writeOutput(const LogRecord& record, std::string_view rendered) override;
+    std::string renderRecord(const CompiledPattern& pattern,
+                             const LogRecord& record) const override;
 
 private:
     const bool color_;
