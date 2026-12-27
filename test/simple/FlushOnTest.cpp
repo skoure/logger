@@ -9,6 +9,7 @@
  */
 #include <gtest/gtest.h>
 #include <SimpleLogger.h>
+#include <OstreamSink.h>
 #include <JsonConfigParser.h>
 #include <sstream>
 
@@ -46,10 +47,11 @@ struct CountingStream
     CountingStream() : os(&buf) {}
 };
 
-// Build a SimpleSink pointing at the given ostream (non-owning shared_ptr).
-static SimpleSink makeSink(std::ostream& os, const std::string& pattern = "%m%n")
+// Build an OstreamSink pointing at the given ostream (non-owning shared_ptr).
+static std::shared_ptr<Sink> makeSink(std::ostream& os,
+                                      const std::string& pattern = "%m%n")
 {
-    return SimpleSink(
+    return std::make_shared<OstreamSink>(
         std::shared_ptr<std::ostream>(&os, [](std::ostream*) {}), pattern);
 }
 

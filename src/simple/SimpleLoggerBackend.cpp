@@ -9,12 +9,11 @@
  */
 #include <SimpleLoggerBackend.h>
 #include <SimpleLogger.h>
+#include <SimpleSinkFactory.h>
 #include <LoggerFactoryImpl.h>
 
-#include <fstream>
-#include <iostream>
 #include <memory>
-#include <stdexcept>
+#include <utility>
 
 using namespace sk::logger;
 
@@ -45,7 +44,7 @@ void SimpleLoggerBackend::applyParentSinks(LoggerPtr child, LoggerPtr parent)
     const auto parentSinks = parentSimple->getSinks();
 
     // 3. Create a combined buffer and allocate memory upfront
-    std::vector<SimpleSink> combinedSinks;
+    std::vector<std::shared_ptr<Sink>> combinedSinks;
     combinedSinks.reserve(childSinks.size() + parentSinks.size());
 
     // 4. Merge child sinks first, then parent sinks
@@ -66,59 +65,14 @@ void SimpleLoggerBackend::configureLogger(LoggerPtr loggerPtr,
     auto* sl = dynamic_cast<SimpleLogger*>(loggerPtr.get());
     if (!sl) return;
 
-    std::vector<SimpleSink> simpleSinks;
+    std::vector<std::shared_ptr<Sink>> simpleSinks;
     simpleSinks.reserve(sinks.size());
 
     for (const SinkConfig& sc : sinks)
     {
-        std::shared_ptr<std::ostream> stream;
-        bool color = false;
-
-        if (sc.type == "console")
-        {
-            auto colorIt = sc.properties.find("color");
-            color = (colorIt != sc.properties.end())
-                    && (colorIt->second == "true");
-            stream = std::shared_ptr<std::ostream>(
-                &std::clog, [](std::ostream*) {});
-        }
-        else if (sc.type == "file")
-        {
-            auto it = sc.properties.find("path");
-            if (it == sc.properties.end())
-                throw std::runtime_error(
-                    "SimpleLoggerBackend::configureLogger: 'file' sink missing 'path'");
-
-            auto fs = std::make_shared<std::ofstream>(it->second, std::ios::app);
-            if (!fs->is_open())
-                throw std::runtime_error(
-                    std::string("SimpleLoggerBackend::configureLogger: cannot open file: ")
-                    + it->second);
-            stream = fs;
-        }
-        else if (sc.type == "rotating_file")
-        {
-            // SimpleLogger does not support rotation — treat as a plain file.
-            auto it = sc.properties.find("path");
-            if (it == sc.properties.end())
-                throw std::runtime_error(
-                    "SimpleLoggerBackend::configureLogger: 'rotating_file' sink missing 'path'");
-
-            auto fs = std::make_shared<std::ofstream>(it->second, std::ios::app);
-            if (!fs->is_open())
-                throw std::runtime_error(
-                    std::string("SimpleLoggerBackend::configureLogger: cannot open file: ")
-                    + it->second);
-            stream = fs;
-        }
-        else
-        {
-            // Unknown type — skip
-            continue;
-        }
-
-        simpleSinks.emplace_back(std::move(stream), sc.pattern, color,
-                     sc.level, sc.filters);
+        auto sink = SimpleSinkFactory::create(sc);
+        if (sink)
+            simpleSinks.emplace_back(std::move(sink));
     }
 
     sl->setSinks(std::move(simpleSinks));

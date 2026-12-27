@@ -10,6 +10,9 @@
 #include <gtest/gtest.h>
 #include <SimpleLoggerBackend.h>
 #include <SimpleLogger.h>
+#include <ConsoleSink.h>
+#include <OstreamSink.h>
+#include <SinkBase.h>
 #include <LoggerUtils.h>
 #include <logger/FilterFactory.h>
 #include <logger/LoggerFactory.h>
@@ -43,13 +46,19 @@ protected:
         cleanupFiles.push_back(filePath);
     }
 
-    SimpleSink makeStreamSink(
+    std::shared_ptr<Sink> makeStreamSink(
         std::ostream& stream, const std::string& pattern,
-        std::vector<std::shared_ptr<const Filter>> filters = {})
+        std::vector<std::shared_ptr<const Filter>> filters = {},
+        bool color = false,
+        std::optional<Logger::Level> level = std::nullopt)
     {
-        return SimpleSink(
-            std::shared_ptr<std::ostream>(&stream, [](std::ostream*) {}),
-            pattern, false, std::nullopt, std::move(filters));
+        auto streamPtr = std::shared_ptr<std::ostream>(
+            &stream, [](std::ostream*) {});
+        if (color)
+            return std::make_shared<ConsoleSink>(
+                std::move(streamPtr), pattern, level, std::move(filters), true);
+        return std::make_shared<OstreamSink>(
+            std::move(streamPtr), pattern, level, std::move(filters));
     }
 };
 
@@ -114,7 +123,10 @@ TEST_F(SimpleLoggerBackendTest, ConsoleSinkDefaultHasColorFalse)
 
     const auto sinks = sl->getSinks();
     ASSERT_EQ(sinks.size(), 1u);
-    EXPECT_FALSE(sinks[0].isColor()) << "Default console sink should have color=false";
+    const auto* configuredSink = dynamic_cast<const ConsoleSink*>(sinks[0].get());
+    ASSERT_NE(configuredSink, nullptr);
+    EXPECT_FALSE(configuredSink->isColor())
+        << "Default console sink should have color=false";
 }
 
 TEST_F(SimpleLoggerBackendTest, ConsoleSinkColorTrueSetsFlag)
@@ -132,7 +144,10 @@ TEST_F(SimpleLoggerBackendTest, ConsoleSinkColorTrueSetsFlag)
 
     const auto sinks = sl->getSinks();
     ASSERT_EQ(sinks.size(), 1u);
-    EXPECT_TRUE(sinks[0].isColor()) << "color=true should set the color flag on the sink";
+    const auto* configuredSink = dynamic_cast<const ConsoleSink*>(sinks[0].get());
+    ASSERT_NE(configuredSink, nullptr);
+    EXPECT_TRUE(configuredSink->isColor())
+        << "color=true should set the color flag on the sink";
 }
 
 TEST_F(SimpleLoggerBackendTest, ConsoleSinkColorTrueEmitsAnsiCodes)
@@ -143,9 +158,7 @@ TEST_F(SimpleLoggerBackendTest, ConsoleSinkColorTrueEmitsAnsiCodes)
     ASSERT_NE(sl, nullptr);
 
     std::ostringstream oss;
-    SimpleSink sink(
-        std::shared_ptr<std::ostream>(&oss, [](std::ostream*) {}),
-        "[%p] %m%n", true);
+    auto sink = makeStreamSink(oss, "[%p] %m%n", {}, true);
     sl->setSinks({sink});
 
     logger->info("colortest");
@@ -169,12 +182,10 @@ TEST_F(SimpleLoggerBackendTest, SinkLevelThresholdBlocksLowerSeverity)
 
     std::ostringstream warn_sink;
     std::ostringstream debug_sink;
-    SimpleSink warnSink(
-        std::shared_ptr<std::ostream>(&warn_sink, [](std::ostream*) {}),
-        "[%p] %m%n", false, Logger::Level::Warn);
-    SimpleSink debugSink(
-        std::shared_ptr<std::ostream>(&debug_sink, [](std::ostream*) {}),
-        "[%p] %m%n", false, Logger::Level::Debug);
+    auto warnSink = makeStreamSink(
+        warn_sink, "[%p] %m%n", {}, false, Logger::Level::Warn);
+    auto debugSink = makeStreamSink(
+        debug_sink, "[%p] %m%n", {}, false, Logger::Level::Debug);
     sl->setSinks({warnSink, debugSink});
 
     logger->info("info message");
@@ -193,9 +204,8 @@ TEST_F(SimpleLoggerBackendTest, SinkLevelThresholdPassesEqualSeverity)
     ASSERT_NE(sl, nullptr);
 
     std::ostringstream oss;
-    SimpleSink sink(
-        std::shared_ptr<std::ostream>(&oss, [](std::ostream*) {}),
-        "[%p] %m%n", false, Logger::Level::Warn);
+    auto sink = makeStreamSink(
+        oss, "[%p] %m%n", {}, false, Logger::Level::Warn);
     sl->setSinks({sink});
 
     logger->warn("warn message");
@@ -212,9 +222,8 @@ TEST_F(SimpleLoggerBackendTest, SinkLevelThresholdPassesHigherSeverity)
     ASSERT_NE(sl, nullptr);
 
     std::ostringstream oss;
-    SimpleSink sink(
-        std::shared_ptr<std::ostream>(&oss, [](std::ostream*) {}),
-        "[%p] %m%n", false, Logger::Level::Warn);
+    auto sink = makeStreamSink(
+        oss, "[%p] %m%n", {}, false, Logger::Level::Warn);
     sl->setSinks({sink});
 
     logger->error("error message");
@@ -231,9 +240,7 @@ TEST_F(SimpleLoggerBackendTest, SinkLevelNulloptPassesAll)
     ASSERT_NE(sl, nullptr);
 
     std::ostringstream oss;
-    SimpleSink sink(
-        std::shared_ptr<std::ostream>(&oss, [](std::ostream*) {}),
-        "[%p] %m%n");
+    auto sink = makeStreamSink(oss, "[%p] %m%n");
     sl->setSinks({sink});
 
     logger->debug("debug message");
@@ -242,7 +249,7 @@ TEST_F(SimpleLoggerBackendTest, SinkLevelNulloptPassesAll)
         << "Sink with no level threshold should pass DEBUG; got: " << oss.str();
 }
 
-TEST_F(SimpleLoggerBackendTest, SinkConfigLevelCopiedToSimpleSink)
+TEST_F(SimpleLoggerBackendTest, SinkConfigLevelCopiedToSink)
 {
     LoggerPtr logger = backend.createLogger("SimpleBackend.SinkLevel.Config");
     auto* sl = dynamic_cast<SimpleLogger*>(logger.get());
@@ -257,8 +264,25 @@ TEST_F(SimpleLoggerBackendTest, SinkConfigLevelCopiedToSimpleSink)
 
     const auto sinks = sl->getSinks();
     ASSERT_EQ(sinks.size(), 1u);
-    ASSERT_TRUE(sinks[0].getLevel().has_value());
-    EXPECT_EQ(*sinks[0].getLevel(), Logger::Level::Error);
+    const auto* configuredSink = dynamic_cast<const SinkBase*>(sinks[0].get());
+    ASSERT_NE(configuredSink, nullptr);
+    ASSERT_TRUE(configuredSink->getLevel().has_value());
+    EXPECT_EQ(*configuredSink->getLevel(), Logger::Level::Error);
+}
+
+TEST_F(SimpleLoggerBackendTest, EmptySinkPatternUsesDefaultPattern)
+{
+    LoggerPtr logger = backend.createLogger("SimpleBackend.DefaultPattern");
+    logger->setLevel(Logger::Level::Info);
+    auto* sl = dynamic_cast<SimpleLogger*>(logger.get());
+    ASSERT_NE(sl, nullptr);
+
+    std::ostringstream output;
+    sl->setSinks({makeStreamSink(output, "")});
+    logger->info("default format");
+
+    EXPECT_EQ(output.str(), std::string("INFO [SimpleBackend.DefaultPattern] default format")
+                                + eol);
 }
 
 TEST_F(SimpleLoggerBackendTest, InvalidPatternFailsBeforeReplacingExistingSinks)
@@ -269,7 +293,7 @@ TEST_F(SimpleLoggerBackendTest, InvalidPatternFailsBeforeReplacingExistingSinks)
     ASSERT_NE(sl, nullptr);
 
     auto output = std::make_shared<std::ostringstream>();
-    sl->setSinks({SimpleSink(output, "%m%n")});
+    sl->setSinks({std::make_shared<OstreamSink>(output, "%m%n")});
 
     SinkConfig invalid;
     invalid.type = "console";
@@ -504,7 +528,7 @@ TEST_F(SimpleLoggerBackendTest, MarkerFilterExcludePassesNonMatchingEvent)
         << "Exclude filter should pass events without a matching marker";
 }
 
-TEST_F(SimpleLoggerBackendTest, SinkConfigMarkerFilterCopiedToSimpleSink)
+TEST_F(SimpleLoggerBackendTest, SinkConfigMarkerFilterCopiedToSink)
 {
     LoggerPtr logger = backend.createLogger("SimpleBackend.Marker.ConfigCopy");
     logger->setLevel(Logger::Level::Debug);
@@ -521,9 +545,11 @@ TEST_F(SimpleLoggerBackendTest, SinkConfigMarkerFilterCopiedToSimpleSink)
     ASSERT_NE(sl, nullptr);
     const auto sinks = sl->getSinks();
     ASSERT_EQ(sinks.size(), 1u);
-    ASSERT_EQ(sinks[0].getFilters().size(), 1u);
+    const auto* configuredSink = dynamic_cast<const SinkBase*>(sinks[0].get());
+    ASSERT_NE(configuredSink, nullptr);
+    ASSERT_EQ(configuredSink->getFilters().size(), 1u);
     auto markerFilter = std::dynamic_pointer_cast<const MarkerFilter>(
-        sinks[0].getFilters()[0]);
+        configuredSink->getFilters()[0]);
     ASSERT_NE(markerFilter, nullptr);
     EXPECT_EQ(markerFilter->getMarkers().size(), 2u);
     EXPECT_EQ(markerFilter->getMarkers()[0]->getName(), "SECURITY");
@@ -539,9 +565,8 @@ TEST_F(SimpleLoggerBackendTest, MarkerFilterCombinedWithLevelFilter)
     std::ostringstream oss;
     auto filter = FilterFactory::createMarkerFilter(
         {MarkerFactory::getMarker("SECURITY")});
-    SimpleSink sink(
-        std::shared_ptr<std::ostream>(&oss, [](std::ostream*) {}),
-        "[%p] %m%n", false, Logger::Level::Warn, {filter});
+    auto sink = makeStreamSink(
+        oss, "[%p] %m%n", {filter}, false, Logger::Level::Warn);
     static_cast<SimpleLogger*>(logger.get())->setSinks({sink});
 
     // DEBUG level, no marker — blocked by level

@@ -11,8 +11,8 @@
 #define SK_SIMPLELOGGER_H
 
 #include <LoggerBase.h>
-#include <SimpleSink.h>
-#include <ostream>
+#include <Sink.h>
+#include <memory>
 #include <string>
 #include <vector>
 #include <mutex>
@@ -21,7 +21,7 @@ namespace sk { namespace logger {
 
 /**
  * @class SimpleLogger
- * @brief Logger implementation that writes formatted messages to one or more streams.
+ * @brief Logger implementation that writes formatted messages to configured sinks.
  *
  * If no sinks have been configured, append() falls back to std::clog with the
  * hardcoded default format.
@@ -30,7 +30,7 @@ class SimpleLogger : public LoggerBase
 {
 public:
     explicit SimpleLogger(std::string name);
-    ~SimpleLogger();
+    ~SimpleLogger() override = default;
 
     std::string getName() const override { return m_name; }
 
@@ -38,29 +38,24 @@ public:
      * @brief Replace all sinks with the provided list.
      * @param sinks New sink list (may be empty — falls back to clog).
      */
-    void setSinks(std::vector<SimpleSink> sinks);
+    void setSinks(std::vector<std::shared_ptr<Sink>> sinks);
 
     /**
      * @brief Return a thread-safe copy of the current sink list.
      *
-     * The returned vector and its SimpleSink elements are detached from the logger.
-     * Modifying the returned vector or replacing sinks on the logger does not affect
-     * the other copy.
+     * The returned vector is detached from the logger, while the sink objects
+     * remain shared. Modifying the vector or replacing the logger's sinks does
+     * not affect the other vector.
      */
-    std::vector<SimpleSink> getSinks() const;
+    std::vector<std::shared_ptr<Sink>> getSinks() const;
 
 protected:
     void append(const LogRecord& record) override;
 
 private:
     const std::string      m_name;
-    std::vector<SimpleSink> m_sinks;
+    std::vector<std::shared_ptr<Sink>> m_sinks;
     mutable std::mutex m_sinkMutex;
-
-    /** Writes one line to @p os using the compiled pattern. */
-    void writeToStream(std::ostream& os, const CompiledPattern& pattern,
-                       const LogRecord& record) const;
-    void writeDefaultToStream(std::ostream& os, const LogRecord& record) const;
 };
 
 }} // namespace sk::logger

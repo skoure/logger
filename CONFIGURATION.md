@@ -461,9 +461,10 @@ Appends to a file that rotates when it reaches `max_size` bytes.
 | `max_size`  | no       | `10485760` | Maximum file size in bytes (10 MiB). JSON integer or string. |
 | `max_files` | no       | `3`        | Number of rotated files to keep. JSON integer or string.     |
 
-> **Note (SimpleLogger backend):** The SimpleLogger backend does not support
-> log rotation.  A `rotating_file` sink is treated as a plain `file` sink when
-> the SimpleLogger backend is active.
+> All backends, including SimpleLogger, support `rotating_file`. `max_files`
+> counts numbered backup files in addition to the active file: `app.log.1`
+> through `app.log.N`. Rotation occurs before a record would exceed `max_size`;
+> a single record larger than the limit is written whole to a fresh active file.
 
 ---
 
