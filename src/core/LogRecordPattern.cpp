@@ -18,6 +18,7 @@
 #include <iomanip>
 #include <sstream>
 #include <type_traits>
+#include <utility>
 
 using namespace sk::logger;
 
@@ -41,6 +42,39 @@ std::string applyModifier(std::string value, const Modifier& modifier)
             value.insert(0, padding, ' ');
     }
     return value;
+}
+
+std::string applyFieldModifier(std::string value, const Modifier& modifier,
+                               LogRecordField field,
+                               const RenderOptions& options)
+{
+    if (!options.decorateField)
+        return applyModifier(std::move(value), modifier);
+
+    if (modifier.maxWidth >= 0
+        && static_cast<int>(value.size()) > modifier.maxWidth)
+        value = value.substr(value.size()
+                             - static_cast<std::size_t>(modifier.maxWidth));
+
+    if (value.empty())
+        return applyModifier(std::move(value), modifier);
+
+    const FieldDecoration decoration = options.decorateField(field, value);
+    const std::size_t padding = modifier.minWidth > static_cast<int>(value.size())
+        ? static_cast<std::size_t>(modifier.minWidth
+                                   - static_cast<int>(value.size()))
+        : 0;
+    std::string result;
+    result.reserve(padding + decoration.prefix.size() + value.size()
+                   + decoration.suffix.size());
+    if (!modifier.leftAlign)
+        result.append(padding, ' ');
+    result.append(decoration.prefix);
+    result.append(value);
+    result.append(decoration.suffix);
+    if (modifier.leftAlign)
+        result.append(padding, ' ');
+    return result;
 }
 
 std::string threadIdToString(std::thread::id id)
@@ -69,6 +103,7 @@ struct TokenRenderer
 {
     const LogRecord& record;
     std::string& output;
+    const RenderOptions& options;
 
     void operator()(const CompiledPattern::LiteralToken& token) const
     {
@@ -77,38 +112,48 @@ struct TokenRenderer
 
     void operator()(const CompiledPattern::MessageToken& token) const
     {
-        output += applyModifier(record.message, token.modifier);
+        output += applyFieldModifier(record.message, token.modifier,
+                                     LogRecordField::Message, options);
     }
 
     void operator()(const CompiledPattern::LevelToken& token) const
     {
-        output += applyModifier(LoggerBase::levelToString(record.level), token.modifier);
+        output += applyFieldModifier(LoggerBase::levelToString(record.level),
+                                     token.modifier, LogRecordField::Level,
+                                     options);
     }
 
     void operator()(const CompiledPattern::LoggerNameToken& token) const
     {
-        output += applyModifier(record.loggerName, token.modifier);
+        output += applyFieldModifier(record.loggerName, token.modifier,
+                                     LogRecordField::LoggerName, options);
     }
 
     void operator()(const CompiledPattern::ThreadIdToken& token) const
     {
-        output += applyModifier(threadIdToString(record.threadId), token.modifier);
+        output += applyFieldModifier(threadIdToString(record.threadId),
+                                     token.modifier, LogRecordField::ThreadId,
+                                     options);
     }
 
     void operator()(const CompiledPattern::ThreadNameToken& token) const
     {
-        output += applyModifier(record.threadName, token.modifier);
+        output += applyFieldModifier(record.threadName, token.modifier,
+                                     LogRecordField::ThreadName, options);
     }
 
     void operator()(const CompiledPattern::MarkerToken& token) const
     {
-        output += applyModifier(
-            renderMarkerNames(record.markers, token.options), token.modifier);
+        output += applyFieldModifier(
+            renderMarkerNames(record.markers, token.options), token.modifier,
+            LogRecordField::Markers, options);
     }
 
     void operator()(const CompiledPattern::DateToken& token) const
     {
-        output += applyModifier(expandDate(token.format, record), token.modifier);
+        output += applyFieldModifier(expandDate(token.format, record),
+                                     token.modifier, LogRecordField::Timestamp,
+                                     options);
     }
 
     void operator()(const CompiledPattern::NewlineToken&) const
@@ -120,12 +165,13 @@ struct TokenRenderer
 } // namespace
 
 std::string LogRecordPattern::render(const CompiledPattern& compiledPattern,
-                                     const LogRecord& record)
+                                     const LogRecord& record,
+                                     const RenderOptions& options)
 {
     std::string result;
     result.reserve(compiledPattern.getPattern().size() * 2);
 
     for (const CompiledPattern::Token& token : compiledPattern.tokens())
-        std::visit(TokenRenderer{record, result}, token);
+        std::visit(TokenRenderer{record, result, options}, token);
     return result;
 }

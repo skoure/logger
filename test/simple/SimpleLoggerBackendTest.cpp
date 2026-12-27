@@ -158,15 +158,30 @@ TEST_F(SimpleLoggerBackendTest, ConsoleSinkColorTrueEmitsAnsiCodes)
     ASSERT_NE(sl, nullptr);
 
     std::ostringstream oss;
+    auto sink = makeStreamSink(oss, "[%5p] %m%n", {}, true);
+    sl->setSinks({sink});
+
+    logger->info("INFO message");
+
+    EXPECT_EQ(oss.str(),
+              "[ \x1b[32mINFO\x1b[0m] INFO message" + std::string(eol));
+}
+
+TEST_F(SimpleLoggerBackendTest, ConsoleSinkColorsOnlyLevelAndFormatsFatal)
+{
+    LoggerPtr logger = backend.createLogger("SimpleBackend.Console.FatalColor");
+    logger->setLevel(Logger::Level::Trace);
+    auto* sl = dynamic_cast<SimpleLogger*>(logger.get());
+    ASSERT_NE(sl, nullptr);
+
+    std::ostringstream oss;
     auto sink = makeStreamSink(oss, "[%p] %m%n", {}, true);
     sl->setSinks({sink});
 
-    logger->info("colortest");
+    logger->fatal("FATAL message");
 
-    EXPECT_NE(oss.str().find("\x1b["), std::string::npos)
-        << "color=true should emit ANSI escape codes; output: " << oss.str();
-    EXPECT_NE(oss.str().find("\x1b[0m"), std::string::npos)
-        << "color=true should emit ANSI reset code; output: " << oss.str();
+    EXPECT_EQ(oss.str(),
+              "[\x1b[37;41mFATAL\x1b[0m] FATAL message" + std::string(eol));
 }
 
 // ---------------------------------------------------------------------------

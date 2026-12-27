@@ -69,6 +69,10 @@ protected:
     virtual void writeOutput(const LogRecord& record,
                              std::string_view rendered) = 0;
 
+    /** @brief Render a record before passing it to the concrete output. */
+    virtual std::string renderRecord(const CompiledPattern& pattern,
+                                     const LogRecord& record) const;
+
     /** @brief Flush the concrete destination. */
     virtual void flushOutput() = 0;
 
