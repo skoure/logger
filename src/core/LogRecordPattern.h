@@ -18,6 +18,12 @@ namespace sk { namespace logger {
 
 class LogRecordPattern {
 public:
+    /**
+     * @brief Render a compiled canonical pattern against a log record.
+     * @param pattern Compiled pattern to render.
+     * @param record Record providing pattern values.
+     * @return Rendered log line.
+     */
     static std::string render(const CompiledPattern& pattern, const LogRecord& record);
 
 private:

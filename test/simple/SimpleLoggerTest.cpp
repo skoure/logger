@@ -9,14 +9,29 @@
  */
 #include <gtest/gtest.h>
 #include <SimpleLogger.h>
+#include <OstreamSink.h>
 #include <LoggerUtils.h>
 #include <logger/MarkerFactory.h>
 #include <logger/RateLimitedLogger.h>
 #include <sstream>
 #include <iostream>
+#include <memory>
 #include <stdexcept>
+#include <string>
+#include <utility>
 
 using namespace sk::logger;
+
+namespace {
+
+std::shared_ptr<Sink> makeStreamSink(std::shared_ptr<std::ostream> stream,
+                                     std::string pattern)
+{
+    return std::make_shared<OstreamSink>(
+        std::move(stream), std::move(pattern));
+}
+
+} // namespace
 
 class SimpleLoggerTest : public ::testing::Test {
 protected:
@@ -144,7 +159,7 @@ TEST(SimpleLoggerMarkerTest, MarkerNameAppearsInPatternOutput)
     auto buf = std::make_shared<std::ostringstream>();
     SimpleLogger logger("SL.Marker");
     logger.setLevel(Logger::Level::Trace);
-    logger.setSinks({{ buf, "%M %p %m%n" }});
+    logger.setSinks({makeStreamSink(buf, "%M %p %m%n")});
 
     auto marker = MarkerFactory::getMarker("SQL");
     logger.info(*marker, "query done");
@@ -158,7 +173,7 @@ TEST(SimpleLoggerMarkerTest, NoMarkerRendersEmptyInPattern)
     auto buf = std::make_shared<std::ostringstream>();
     SimpleLogger logger("SL.NoMarker");
     logger.setLevel(Logger::Level::Info);
-    logger.setSinks({{ buf, "[%M] %m%n" }});
+    logger.setSinks({makeStreamSink(buf, "[%M] %m%n")});
 
     logger.info("plain message");
 
@@ -171,7 +186,7 @@ TEST(SimpleLoggerMarkerTest, MarkerWithExceptionAppearsInOutput)
     auto buf = std::make_shared<std::ostringstream>();
     SimpleLogger logger("SL.ExMarker");
     logger.setLevel(Logger::Level::Error);
-    logger.setSinks({{ buf, "%M %p %m%n" }});
+    logger.setSinks({makeStreamSink(buf, "%M %p %m%n")});
 
     auto marker = MarkerFactory::getMarker("DB");
     std::runtime_error ex("connection refused");
@@ -186,7 +201,7 @@ TEST(SimpleLoggerMarkerTest, MarkerSuppressedBelowLevel)
     auto buf = std::make_shared<std::ostringstream>();
     SimpleLogger logger("SL.MarkerSuppressed");
     logger.setLevel(Logger::Level::Fatal);
-    logger.setSinks({{ buf, "%M %p %m%n" }});
+    logger.setSinks({makeStreamSink(buf, "%M %p %m%n")});
 
     auto marker = MarkerFactory::getMarker("NET");
     logger.debug(*marker, "should not appear");
@@ -199,7 +214,7 @@ TEST(SimpleLoggerMarkerTest, MultiMarkerCommaJoined)
     auto buf = std::make_shared<std::ostringstream>();
     SimpleLogger logger("SL.MultiMarker");
     logger.setLevel(Logger::Level::Trace);
-    logger.setSinks({{ buf, "[%M] %m%n" }});
+    logger.setSinks({makeStreamSink(buf, "[%M] %m%n")});
 
     auto a = MarkerFactory::getMarker("DB");
     auto b = MarkerFactory::getMarker("QUERY");
@@ -214,7 +229,7 @@ TEST(SimpleLoggerMarkerTest, UsesCompiledMarkerOptionsForEachToken)
     auto buf = std::make_shared<std::ostringstream>();
     SimpleLogger logger("SL.CompiledMarkers");
     logger.setLevel(Logger::Level::Trace);
-    logger.setSinks({{buf, "%M{+:SECURITY;sep=|}:%M{;sep=/}%n"}});
+    logger.setSinks({makeStreamSink(buf, "%M{+:SECURITY;sep=|}:%M{;sep=/}%n")});
 
     auto sql = MarkerFactory::getMarker("SQL");
     auto security = MarkerFactory::getMarker("SECURITY");
@@ -228,7 +243,7 @@ TEST(SimpleLoggerRateLimitedIntegrationTest, RateLimitedOutputHonorsSinksAndPatt
     auto buf = std::make_shared<std::ostringstream>();
     auto baseLogger = std::make_shared<SimpleLogger>("SL.RateLimitIntegration");
     baseLogger->setLevel(Logger::Level::Trace);
-    baseLogger->setSinks({{buf, "[%p] [%c] %m%n"}});
+    baseLogger->setSinks({makeStreamSink(buf, "[%p] [%c] %m%n")});
 
     auto throttled = RateLimitedLogger::forLogger(baseLogger)
         .every(2)

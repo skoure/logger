@@ -9,10 +9,7 @@
  */
 #include "GlobalOstreamSink.h"
 
-#include "FilterEvaluator.h"
-#include "LogRecordPattern.h"
-#include "LoggerBase.h"
-#include "LoggerUtils.h"
+#include "OstreamSink.h"
 
 #include <mutex>
 #include <stdexcept>
@@ -21,51 +18,15 @@
 namespace sk { namespace logger {
 namespace {
 
-class OstreamSink {
-public:
-    OstreamSink(std::ostream& stream, std::string pattern,
-                                std::vector<std::shared_ptr<const Filter>> filters,
-                                Logger::Level level)
-                : stream_(&stream), pattern_(std::move(pattern)), filters_(std::move(filters)),
-                    level_(level)
-    {}
-
-    void write(const LogRecord& record, std::optional<Logger::Level> flushOn)
-    {
-                if (record.level > level_)
-                        return;
-        if (!FilterEvaluator::passesAll(filters_, record))
-            return;
-
-        std::lock_guard<std::mutex> lock(mutex_);
-        if (pattern_.getPattern().empty()) {
-            *stream_ << LoggerBase::levelToString(record.level)
-                     << " [" << record.loggerName << "] "
-                     << record.message << eol;
-        } else {
-            *stream_ << LogRecordPattern::render(pattern_, record);
-        }
-        if (flushOn.has_value() && record.level <= *flushOn)
-            stream_->flush();
-    }
-
-private:
-    std::ostream* stream_;
-    CompiledPattern pattern_;
-    std::vector<std::shared_ptr<const Filter>> filters_;
-    Logger::Level level_;
-    std::mutex mutex_;
-};
-
 std::mutex& registryMutex()
 {
     static std::mutex mutex;
     return mutex;
 }
 
-std::vector<std::shared_ptr<OstreamSink>>& registry()
+std::vector<std::shared_ptr<Sink>>& registry()
 {
-    static std::vector<std::shared_ptr<OstreamSink>> sinks;
+    static std::vector<std::shared_ptr<Sink>> sinks;
     return sinks;
 }
 
@@ -75,13 +36,17 @@ void addGlobalOstreamSink(std::ostream& stream, std::string pattern,
                           std::vector<std::shared_ptr<const Filter>> filters,
                           Logger::Level level)
 {
-    for (const auto& filter : filters) {
+    for (const auto& filter : filters)
+    {
         if (!filter)
-            throw std::invalid_argument("Global ostream sink cannot contain a null filter");
+            throw std::invalid_argument(
+                "Global ostream sink cannot contain a null filter");
     }
 
-    auto sink = std::make_shared<OstreamSink>(stream, std::move(pattern),
-                                              std::move(filters), level);
+    auto streamPtr = std::shared_ptr<std::ostream>(
+        &stream, [](std::ostream*) { /* The API does not take ownership. */ });
+    auto sink = std::make_shared<OstreamSink>(
+        std::move(streamPtr), std::move(pattern), level, std::move(filters));
     std::lock_guard<std::mutex> lock(registryMutex());
     registry().push_back(std::move(sink));
 }
@@ -95,7 +60,7 @@ void clearGlobalOstreamSinks()
 void dispatchGlobalOstreamSinks(const LogRecord& record,
                                std::optional<Logger::Level> flushOn)
 {
-    std::vector<std::shared_ptr<OstreamSink>> sinks;
+    std::vector<std::shared_ptr<Sink>> sinks;
     {
         std::lock_guard<std::mutex> lock(registryMutex());
         sinks = registry();
